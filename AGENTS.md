@@ -480,3 +480,14 @@ Runtime expiry ~10:05 UTC 11-29. Training ETAs: grasp ~3h (300k), stack ~4h (400
 
 ## STRICT STACK TRAINING — converged fast (2026-12): eval t=25k 60%, t=50k 100% (!),
 ## rollout success 0.76 @71k. Warm start lenient-400k + 3886 hybrid demo transitions worked.
+
+## CRITICAL BUG FIXED (commit pending): spawn overlap explosion
+- Cube separation was 5cm < cube width 5.7cm (and jitter applied AFTER the check!) —
+  interpenetrating spawns exploded during settle, scattering cubes meters. Corrupted a
+  fraction of ALL training episodes to date. Fixed to 7.5cm pre-jitter (min ~6.5cm post).
+- Retry-chain evaluation (rollout_chain.py): chain mechanics work (fumble detect ->
+  scripted joint-space RETURN home -> regrasp). First-try strict success 27/30 = 90%.
+  The 3 failures were spawn explosions NOT policy fumbles — retry capability UNMEASURED.
+- USER DESIGN DIRECTIVE: grasp must stay top-down vertical pinch; near-B regrasp requires
+  gripper-yaw selection perpendicular to A-B line (pads descend beside A, not into B).
+  Random-yaw training + close-proximity spawns should teach this jointly.
