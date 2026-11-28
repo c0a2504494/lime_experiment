@@ -45,6 +45,8 @@ class LimeCubeStackEnv(gym.Env):
         success_xy_tol=0.025,
         success_z_tol=0.015,
         randomize=True,
+        spawn_mode="rect",   # "rect" legacy x[0.13,0.22] y±0.12 | "polar" r[0.13,0.26] theta±60deg
+        random_yaw=False,    # cube yaw fully random 0-360 (real-table realism; required for wide-angle grasping)
         cube_size=CUBE_SIZE,
         obs_noise_pos=0.004,  # std of gaussian noise on observed cube positions (m).
                               # 4mm ~ realistic color-segmentation perception error.
@@ -63,6 +65,8 @@ class LimeCubeStackEnv(gym.Env):
         self.success_xy_tol = success_xy_tol
         self.success_z_tol = success_z_tol
         self.randomize = randomize
+        self.spawn_mode = spawn_mode
+        self.random_yaw = random_yaw
         self.obs_noise_pos = obs_noise_pos
         self.cube_size = cube_size
         self.camera = camera
@@ -238,10 +242,20 @@ class LimeCubeStackEnv(gym.Env):
         rng = self.np_random
         if self.randomize:
             while True:
-                ax = rng.uniform(0.13, 0.22)
-                ay = rng.uniform(-0.12, 0.12)
-                bx = rng.uniform(0.13, 0.22)
-                by = rng.uniform(-0.12, 0.12)
+                if self.spawn_mode == "polar":
+                    # forward 120deg sector (theta +-60 from +x), radius 13-26cm —
+                    # validated grasp envelope (scripted pinch succeeds 10-26cm at center)
+                    def sample_polar():
+                        r = rng.uniform(0.13, 0.26)
+                        th = rng.uniform(-np.pi / 3.0, np.pi / 3.0)
+                        return r * np.cos(th), r * np.sin(th)
+                    ax, ay = sample_polar()
+                    bx, by = sample_polar()
+                else:
+                    ax = rng.uniform(0.13, 0.22)
+                    ay = rng.uniform(-0.12, 0.12)
+                    bx = rng.uniform(0.13, 0.22)
+                    by = rng.uniform(-0.12, 0.12)
                 if 0.05 < np.hypot(ax - bx, ay - by) < 0.12:
                     break
             jitter = lambda: rng.uniform(-0.005, 0.005, size=2)
@@ -252,7 +266,13 @@ class LimeCubeStackEnv(gym.Env):
         half = self.cube_size / 2.0
         for qadr, (x, y) in [(self.cube_a_qpos, (ax, ay)), (self.cube_b_qpos, (bx, by))]:
             jx, jy = jitter()
-            self.data.qpos[qadr:qadr + 7] = [x + jx, y + jy, half + 0.001, 1, 0, 0, 0]
+            if self.random_yaw and self.randomize:
+                # fully random table yaw 0-360: quat wxyz for rotation about world z
+                yaw = rng.uniform(0.0, 2.0 * np.pi)
+                quat = [np.cos(yaw / 2.0), 0.0, 0.0, np.sin(yaw / 2.0)]
+            else:
+                quat = [1.0, 0.0, 0.0, 0.0]
+            self.data.qpos[qadr:qadr + 7] = [x + jx, y + jy, half + 0.001] + quat
 
         # friction / mass domain randomization (in-place model edit)
         if self.randomize:
