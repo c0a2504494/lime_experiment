@@ -256,7 +256,7 @@ class LimeCubeStackEnv(gym.Env):
                     ay = rng.uniform(-0.12, 0.12)
                     bx = rng.uniform(0.13, 0.22)
                     by = rng.uniform(-0.12, 0.12)
-                if 0.05 < np.hypot(ax - bx, ay - by) < 0.12:
+                if 0.075 < np.hypot(ax - bx, ay - by) < 0.12:
                     break
             jitter = lambda: rng.uniform(-0.005, 0.005, size=2)
         else:
