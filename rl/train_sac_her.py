@@ -54,6 +54,7 @@ from stable_baselines3.common.vec_env import DummyVecEnv
 from env_lime_cube import LimeCubeStackEnv
 from env_lime_grasp import LimeGraspEnv
 from env_lime_stack import LimeStackEnv
+from env_lime_stack_strict import LimeStackStrictEnv
 
 SCENE = "/content/work/scene.xml"
 
@@ -61,6 +62,7 @@ TASKS = {
     "full": LimeCubeStackEnv,    # end-to-end pick+stack (original, hardest)
     "grasp": LimeGraspEnv,       # task 1: lift cube A 8cm (horizon 80)
     "stack": LimeStackEnv,       # task 2: stack starting from grasped state (horizon 100)
+    "stack_strict": LimeStackStrictEnv,  # task 2 strict: verified stable release+placement
 }
 
 CKPT_EVERY = 25_000
@@ -237,7 +239,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--steps", type=int, default=300_000)
     p.add_argument('--out', type=str, default='/content/work/artifacts')
-    p.add_argument('--task', type=str, default='grasp', choices=['full', 'grasp', 'stack'])
+    p.add_argument('--task', type=str, default='grasp', choices=['full', 'grasp', 'stack', 'stack_strict'])
     p.add_argument('--demos', type=str, default='', help='npz of demo transitions to prefill')
     p.add_argument('--resume', action='store_true', help='warm-start from artifact gist checkpoint')
     args = p.parse_args()

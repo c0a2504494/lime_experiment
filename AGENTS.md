@@ -433,3 +433,15 @@ Runtime expiry ~10:05 UTC 11-29. Training ETAs: grasp ~3h (300k), stack ~4h (400
 ### MCP-independent direct colab channel (2026-11-28): colab-cloud MCP client layer breaks often (token hourly expiry + harness issues). WORKAROUND: rl/_colab.py — direct MCP-over-HTTP JSON-RPC client to colaboratory.googleapis.com/mcp using oauth json (auto-refreshes). Usage: uv run --no-project python _colab.py <session> <codefile.py> [timeout] or generic: _colab.py tool <toolname> <args.json> [timeout]. KEY FACTS: server is STATELESS (no session header needed); response is SSE, may not close — read until result appears; oauth json MUST NOT have BOM (powershell Set-Content -Encoding UTF8 adds BOM and breaks clients — rewrite with python). uv run python works on user win PC (python/py commands are broken stubs). NEVER render on training runtimes: train+render died simultaneously on BOTH runtimes at ~95-100k steps (OOM-killer signature: silent death, kernel survives, disk intact). Renders must use separate runtime or wait for training completion.
 
 ### VIDEO PIPELINE SOLVED (2026-11-28): torch and osmesa/EGL CANNOT coexist in one process (both LLVM-based — silent native crash, no traceback). Solution: 2-process pipeline — (1) rollout_dump.py: torch-only, no rendering, records data.qpos per step to traj.npz; (2) render_traj.py: mujoco-only (no torch), injects qpos + mj_forward + osmesa render to mp4. Scripts on render runtime /content/work. Dedicated render runtime: runtimes/r-cdd2b67b-d646-4c36-958c-4637c0c3d840. NEVER render on training runtimes. Direct colab client rl/_colab.py works (token auto-refresh).
+
+## LOCAL RENDER PIPELINE (2026-11-29) — no Colab needed for videos anymore
+- rl/.venv-render (uv venv) has mujoco/torch/sb3/imageio/xacro — pip is absent, use
+  `uv pip install --python rl/.venv-render/Scripts/python.exe <pkg>`
+- rl/bootstrap_local.py: builds scene.xml from external/turtlebot3_lime (xacro expand +
+  link6 dedup + servo/pad/stiffening chain). Output rl/render_local/scene.xml, VERIFY-PASS.
+- rl/rollout_local.py: torch+mujoco rollout, saves qpos trajectories to render_local/traj_*.npz
+- rl/render_local.py: torch-free glfw render to mp4 (Windows glfw works, no osmesa needed;
+  still keep torch out of the render process by habit)
+- Full pipeline bootstrap→rollout→render takes ~5 MINUTES locally. ffmpeg/imageio prints
+  "MemoryError/We had to kill ffmpeg" when reading whole mp4s into a list — iterate frames instead.
+- scene built locally compiles identical nq22/nu7 and policies reproduce 3/3 success on both tasks.
