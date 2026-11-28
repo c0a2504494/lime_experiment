@@ -1,0 +1,14 @@
+<root>
+    <BehaviorTree ID="bt_catch_rl">
+    <Sequence name="main">
+        <SetDetector name="set_cube_detector" func_name="my_dtcs.d_cube" id="None"/>
+        <Watch name="watch_cube"/>
+        <GetObjFront name="get_cube_front"/>
+        <GoToPose name="move_to_place_loc"/>
+        <!-- the whole ReachObj/Pick/Shift/Fit2/Close sequence collapses into one node -->
+        <RLGrasp name="rl_grasp" timeout="[12.0]"/>
+        <VerifyHold name="verify_hold"/>
+        <ArmHome name="home"/>
+    </Sequence>
+    </BehaviorTree>
+</root>
