@@ -491,3 +491,15 @@ Runtime expiry ~10:05 UTC 11-29. Training ETAs: grasp ~3h (300k), stack ~4h (400
 - USER DESIGN DIRECTIVE: grasp must stay top-down vertical pinch; near-B regrasp requires
   gripper-yaw selection perpendicular to A-B line (pads descend beside A, not into B).
   Random-yaw training + close-proximity spawns should teach this jointly.
+
+## EXPANSION ROUND RUNNING (2026-11-29) — stack_strict_x launched
+- Gist: 00bb2a58aaf676765ca1f6cd1f193c69 (seeded strict-200k + strict demos 3886 transitions)
+- Runtime: r-abae3f75-edb9-4f8a-88c5-f8a9a2318a85 session s-739761c5-e01f-4ecd-a111-29b283262fe3 (REUSED — no rebootstrap)
+- Config: --task stack_strict_x --steps 250000 --resume (warm start confirmed 3709530 bytes)
+- Task = strict criteria + spawn_mode polar (r13-26cm x fwd +-60deg) + random_yaw (both cubes,
+  held cube A yawed in straddle) + diverse_init (3x carry-pose noise = chain handoff coverage)
+- Chain postmortem data (16 seeds deterministic): clean 25%, retry-success 1/16 (seed 13 works!),
+  fail 69% — root cause = handoff state out of distribution, NOT policy weakness.
+  Grasp init requires HOME pose + OPEN gripper (strict-env pinch init silently breaks it).
+  Demo video: Videos/eval_fullchain.mp4 (seed 4/13/12 — ep1 is the retry-success)
+- Obs noise is scan-order dependent unless np.random seeded per episode (rollout reproducibility trap)
