@@ -59,9 +59,19 @@ class LimeStackEnv(LimeCubeStackEnv):
             b = self.data.qpos[self.cube_b_qpos:self.cube_b_qpos + 2]
             if np.hypot(b[0] - 0.17, b[1] - 0.0) > 0.07:
                 break
-            bx = rng.uniform(0.13, 0.22)
-            by = rng.uniform(-0.12, 0.12)
-            self.data.qpos[self.cube_b_qpos:self.cube_b_qpos + 7] = [bx, by, half + 0.001, 1, 0, 0, 0]
+            if self.spawn_mode == "polar":
+                r = rng.uniform(0.13, 0.26)
+                th = rng.uniform(-np.pi / 3.0, np.pi / 3.0)
+                bx, by = r * np.cos(th), r * np.sin(th)
+            else:
+                bx = rng.uniform(0.13, 0.22)
+                by = rng.uniform(-0.12, 0.12)
+            if self.random_yaw:
+                yb = rng.uniform(0.0, 2.0 * np.pi)
+                bq = [np.cos(yb / 2.0), 0.0, 0.0, np.sin(yb / 2.0)]
+            else:
+                bq = [1, 0, 0, 0]
+            self.data.qpos[self.cube_b_qpos:self.cube_b_qpos + 7] = [bx, by, half + 0.001] + bq
             self.data.qvel[self.cube_b_dof:self.cube_b_dof + 6] = 0
         mujoco.mj_forward(self.model, self.data)
 
@@ -84,9 +94,14 @@ class LimeStackEnv(LimeCubeStackEnv):
         # leaves the cube floating 4mm — it falls onto the pad edges and the close ejects it.
         pm = self._padmid()
         jitter = rng.uniform(-0.0015, 0.0015, size=2)
+        if self.random_yaw:
+            ya = rng.uniform(0.0, 2.0 * np.pi)
+            aq = [np.cos(ya / 2.0), 0.0, 0.0, np.sin(ya / 2.0)]
+        else:
+            aq = [1, 0, 0, 0]
         self.data.qpos[self.cube_a_qpos:self.cube_a_qpos + 7] = [
-            pm[0] + jitter[0], pm[1] + jitter[1], self.cube_size / 2 + 0.0002, 1, 0, 0, 0,
-        ]
+            pm[0] + jitter[0], pm[1] + jitter[1], self.cube_size / 2 + 0.0002,
+        ] + aq
         self.data.qvel[self.cube_a_dof:self.cube_a_dof + 6] = 0
         mujoco.mj_forward(self.model, self.data)
 
@@ -99,7 +114,8 @@ class LimeStackEnv(LimeCubeStackEnv):
             mujoco.mj_step(self.model, self.data)
 
         # 4. cradle transition: joint-space interpolation to noisy carry pose
-        cnoise = rng.uniform(-self.pose_noise, self.pose_noise, size=6)
+        noise_scale = self.pose_noise * (3.0 if getattr(self, "diverse_init", False) else 1.0)
+        cnoise = rng.uniform(-noise_scale, noise_scale, size=6)
         q_carry = np.clip(CARRY_POSE + cnoise, self.arm_qmin, self.arm_qmax)
         q0 = self.data.ctrl[self.arm_act_idx].copy()
         for i in range(120):

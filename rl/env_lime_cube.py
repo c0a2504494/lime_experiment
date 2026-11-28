@@ -47,6 +47,7 @@ class LimeCubeStackEnv(gym.Env):
         randomize=True,
         spawn_mode="rect",   # "rect" legacy x[0.13,0.22] y±0.12 | "polar" r[0.13,0.26] theta±60deg
         random_yaw=False,    # cube yaw fully random 0-360 (real-table realism; required for wide-angle grasping)
+        diverse_init=False,  # stack: widen carry-pose init noise x3 (chain handoff distribution coverage)
         cube_size=CUBE_SIZE,
         obs_noise_pos=0.004,  # std of gaussian noise on observed cube positions (m).
                               # 4mm ~ realistic color-segmentation perception error.
@@ -67,6 +68,7 @@ class LimeCubeStackEnv(gym.Env):
         self.randomize = randomize
         self.spawn_mode = spawn_mode
         self.random_yaw = random_yaw
+        self.diverse_init = diverse_init
         self.obs_noise_pos = obs_noise_pos
         self.cube_size = cube_size
         self.camera = camera
