@@ -445,3 +445,38 @@ Runtime expiry ~10:05 UTC 11-29. Training ETAs: grasp ~3h (300k), stack ~4h (400
 - Full pipeline bootstrap→rollout→render takes ~5 MINUTES locally. ffmpeg/imageio prints
   "MemoryError/We had to kill ffmpeg" when reading whole mp4s into a list — iterate frames instead.
 - scene built locally compiles identical nq22/nu7 and policies reproduce 3/3 success on both tasks.
+
+## STRICT-PLACEMENT TRAINING (2026-11-29 early JST) — round 5
+- Motivation measured (measure_release.py): lenient stack policy NEVER opens gripper in 7/10
+  positional successes; forced release afterwards = 0/10 cubes stay. Lenient success is hollow.
+- env_lime_stack_strict.py: strict success = position AND gripper open AND no pad contact AND
+  velocity ~0 AND face-alignment upright (cube-aware: any face flat down counts, not z-axis!).
+- Hybrid demo generator (make_stack_demos.py): lenient policy transports, scripted oracle does
+  descend/release/retreat. 140/260 strict success, 3886 transitions in demos_stack_strict.npz.
+- STRICT GIST: 96a81834af731445f624fea3ea205153 (seeded with lenient 400k ckpt for warm start,
+  demos in demos_npz.b64)
+- RUNTIME: runtimes/r-abae3f75-edb9-4f8a-88c5-f8a9a2318a85 sessions/s-739761c5-e01f-4ecd-a111-29b283262fe3
+  training: train_sac_her.py --task stack_strict --steps 200000 --demos ... --resume, log train_strict.log
+- Early signal: strict success_rate 0.25 at step 630 (warm+demos ignition works). fps 33 -> ~100min.
+- create_runtime correct schema: {"runtime":{"runtimeSpec":{"variant":"VARIANT_CPU","accelerator":"NONE","shape":"SHAPE_STANDARD"}},"requestId":"<uuid4>"}
+  — top-level accelerator/shape are REJECTED (unknown field); nested runtimeSpec required.
+- SECURITY LESSON: bootstrap payload echoed git clone command with embedded token into boot.log
+  (visible in transcript). NEVER echo commands containing tokens — scrub the echo in sh() or use
+  git credential helper / extraheader instead of token-in-URL. Token in this session's transcript
+  should be rotated after training completes (gist sync depends on it until then).
+
+## Workspace expansion (2026-12, commit 3082de3) — polar sector + random yaw
+- User decision: forward 120deg sector (theta +-60), radius = validated reach.
+- env_lime_cube.py: spawn_mode="polar" (r uniform 0.13-0.26m, th +-60deg) + random_yaw=True
+  (cube yaw uniform 0-360). Opt-in — rect default unchanged, running trainings unaffected.
+- MEASURED (measure_grasp_grid.py/_yawtest.py): kinematic z-down reach OK everywhere in
+  10-30cm x +-60 (target rot = IDENTITY for z-down, NOT diag(-1,1,-1) — past validations
+  converged by luck via 180deg-ambiguous cost). Scripted grasp: center column 10-26cm ok,
+  +-40-60deg fail (orientation drift in position-only-IK servo, not physics). Yaw 0-90deg
+  ALL PASS at center — yaw is NOT a grasp blocker (rubber pads conform). So: random yaw
+  is safe for demo generation; wide angles need learned-policy or yaw-aware scripting.
+- Expansion training round (queued, after strict finishes): fine-tune strict policy with
+  spawn_mode polar + random_yaw; demos can be scripted-generated (yaw-safe) in sub-region.
+
+## STRICT STACK TRAINING — converged fast (2026-12): eval t=25k 60%, t=50k 100% (!),
+## rollout success 0.76 @71k. Warm start lenient-400k + 3886 hybrid demo transitions worked.
