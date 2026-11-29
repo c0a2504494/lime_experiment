@@ -503,3 +503,15 @@ Runtime expiry ~10:05 UTC 11-29. Training ETAs: grasp ~3h (300k), stack ~4h (400
   Grasp init requires HOME pose + OPEN gripper (strict-env pinch init silently breaks it).
   Demo video: Videos/eval_fullchain.mp4 (seed 4/13/12 — ep1 is the retry-success)
 - Obs noise is scan-order dependent unless np.random seeded per episode (rollout reproducibility trap)
+
+## ROUND-2 CONTINUATION RUNNING (2026-11-29) — placement precision focus
+- User goal: increase FIRST-TRY chain success (was 31% clean / 44% with retries)
+- Failure analysis: dominant failure = placement precision (release happens but misses strict
+  criteria), NOT transport drops (diverse_init fixed those) — so continued stack training is the lever
+- Runtime: r-4e75d7f5-6ce5-46b0-9428-a83848ba3b0b session s-c1ab5182-99d4-4c8f-965b-fae352ebf0cd
+- Gist: 34466dc2682e2d03d83893cee29d81a7 (seeded strict_x-250k + strict demos)
+- Config: --task stack_strict_x --steps 250000 --resume (warm start 3709539 bytes confirmed)
+- Chain harness now has post-release VERIFYFAIL retry path (user design); scan with it: same 7/16
+  but seed 9 revealed systematic-placement-failure mode (retry loop works, placement quality doesn't improve)
+- TOKEN SCRUB reminder: boot payload echoes token into boot.log every bootstrap — scrubbed on-runtime
+  but transcript exposure means ROTATE TOKEN after all training done (still pending!)
