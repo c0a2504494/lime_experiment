@@ -62,6 +62,8 @@ SCENE = "/content/work/scene.xml"
 TASKS = {
     "full": LimeCubeStackEnv,    # end-to-end pick+stack (original, hardest)
     "grasp": LimeGraspEnv,       # task 1: lift cube A 8cm (horizon 80)
+    # grasp expansion: polar 120deg sector + random yaw — real-table arbitrary cube orientation
+    "grasp_x": partial(LimeGraspEnv, spawn_mode="polar", random_yaw=True),
     "stack": LimeStackEnv,       # task 2: stack starting from grasped state (horizon 100)
     "stack_strict": LimeStackStrictEnv,  # task 2 strict: verified stable release+placement
     # expansion round: strict + polar 120deg sector + random yaw + diverse init
@@ -243,7 +245,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--steps", type=int, default=300_000)
     p.add_argument('--out', type=str, default='/content/work/artifacts')
-    p.add_argument('--task', type=str, default='grasp', choices=['full', 'grasp', 'stack', 'stack_strict', 'stack_strict_x'])
+    p.add_argument('--task', type=str, default='grasp', choices=['full', 'grasp', 'grasp_x', 'stack', 'stack_strict', 'stack_strict_x'])
     p.add_argument('--demos', type=str, default='', help='npz of demo transitions to prefill')
     p.add_argument('--resume', action='store_true', help='warm-start from artifact gist checkpoint')
     args = p.parse_args()
