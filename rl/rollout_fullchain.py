@@ -52,6 +52,7 @@ def run_chain(seed, max_steps=600):
     frames, modes = [], []
     events = []
     success_step = None
+    release_step = None  # post-release verification timer (user design: verify AFTER full attempt)
     goal_stack = env._desired_goal.copy()
 
     for step in range(max_steps):
@@ -70,11 +71,21 @@ def run_chain(seed, max_steps=600):
 
         # --- mode transitions ----------------------------------------------
         if mode == "STACK":
+            # release detection: gripper opened while stacking — placement attempt has happened
+            if grip > 0.010 and release_step is None:
+                release_step = step
+                events.append((step, "RELEASE"))
             # fumble detection: cube on the table AND far from B-top target zone
             stacked = xy < 0.025 and abs(zdiff - 0.057) < 0.015
             if on_table and not stacked:
                 mode = "RETURN"
                 events.append((step, "FUMBLE->RETURN"))
+            elif release_step is not None and step - release_step > 40 and not stacked:
+                # post-release verification: 2s grace to settle; still not strict-success
+                # (loop would have broken) => imperfect placement — retry regardless of
+                # where the cube ended up (table, tilted on B, off-center but stable)
+                mode = "RETURN"
+                events.append((step, "VERIFYFAIL->RETURN"))
         elif mode == "RETURN":
             # wait until joints close to home, then activate grasp policy
             jq = env.data.qpos[env.arm_qpos_adr]
@@ -85,6 +96,7 @@ def run_chain(seed, max_steps=600):
             # holding detection: cube lifted well off table while gripper closed
             if az > 0.06 and grip < 0.005:
                 mode = "STACK"
+                release_step = None
                 events.append((step, "REGRASP->STACK"))
 
         # --- goal injection per mode ----------------------------------------
@@ -133,7 +145,7 @@ for seed in range(16):
     frames, modes, events, succ = run_chain(seed)
     results.append((seed, frames, modes, events, succ))
     nretry = sum(1 for _, e in events if "FUMBLE" in e)
-    print("scan seed=%d success@%s retries=%d" % (seed, succ, nretry), flush=True)
+    print("scan seed=%d success@%s retries=%d events=%s" % (seed, succ, nretry, [e for _, e in events]), flush=True)
 nw = sum(1 for r in results if r[4] is not None)
 print("CHAIN-SCORE: %d/16 eventual success" % nw, flush=True)
 wins = [r for r in results if r[4] is not None]
