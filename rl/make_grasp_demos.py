@@ -14,18 +14,18 @@ Control design (hard-won facts applied):
   mid-height). Tunable: if scripted success is low, inspect and adjust.
 
 Usage on Colab:
-  python make_grasp_demos.py [--episodes 100] [--out /content/work/demos_grasp.npz]
+  python make_grasp_demos.py [--episodes 100] [--out demos_grasp_x.npz]
 """
 import argparse
 import sys
 import numpy as np
 
-sys.path.insert(0, "/content/work")
+import os as _os; sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import mujoco
 
 from env_lime_grasp import LimeGraspEnv, LIFT_HEIGHT
 
-SCENE = "/content/work/scene.xml"
+import os as _o2; SCENE = _o2.path.join(_o2.path.dirname(_o2.path.abspath(__file__)), "render_local", "scene.xml") if _o2.name=="nt" else "/content/work/scene.xml"
 
 ABOVE_Z = 0.12       # safe travel height for padmid
 GRASP_Z = 0.062      # padmid descend target (validate15-ish; tune if success low)
@@ -163,9 +163,9 @@ def generate(env, episodes, out_path, seed0=0, verbose=True):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--episodes', type=int, default=100)
-    p.add_argument('--out', type=str, default='/content/work/demos_grasp.npz')
+    p.add_argument('--out', type=str, default='demos_grasp_x.npz')
     args = p.parse_args()
-    env = LimeGraspEnv(SCENE)
+    env = LimeGraspEnv(SCENE, spawn_mode="polar", random_yaw=True)
     generate(env, args.episodes, args.out)
     env.close()
     print('DEMOGEN-DONE')

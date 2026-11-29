@@ -515,3 +515,10 @@ Runtime expiry ~10:05 UTC 11-29. Training ETAs: grasp ~3h (300k), stack ~4h (400
   but seed 9 revealed systematic-placement-failure mode (retry loop works, placement quality doesn't improve)
 - TOKEN SCRUB reminder: boot payload echoes token into boot.log every bootstrap — scrubbed on-runtime
   but transcript exposure means ROTATE TOKEN after all training done (still pending!)
+
+## ROUND-2 COMPLETE + GRASP_X LAUNCHED (2026-11-30)
+- stack_strict_x round2 (250k cont.): chain test 16 seeds **10/16 eventual success, 9-10 first-try** (up from 7/16 & 5/16). Placement precision much improved (32-50 steps typical). Video: eval_chain_round2.mp4.
+- eval curve round2: 0.6-0.8 stable, warm start effective immediately (25k=0.8).
+- Remaining chain failures: 4 fumble-after-release (wide/far placement), 1 grasp-entry, retry machinery all functional.
+- grasp_x task launched: polar+yaw expansion of grasp skill. Runtime r-b37edef4 session s-5fb1e0ce (in _cursess.txt), gist 0e8315dde9ff918273aa820fe27f67f2, 200k steps, warm lenient-grasp + 3488 polar/yaw demos (scripted success only 40% in expansion distribution — physics allows it, script doesn't).
+- GOTCHA: gist API truncates files >1MB — must fetch raw_url with auth header (see patched _launchgx_remote.py). .ghtok written by boot was bad (401) — rewritten via _fixtok pattern fixed it; verify token on runtime before use.
