@@ -17,10 +17,10 @@ HALF = 0.0285
 
 def run_chain(seed, max_steps=600):
     np.random.seed(seed * 1000 + 7)  # deterministic obs-noise stream per seed (scan-order independent)
-    env = LimeStackStrictEnv(SCENE)  # strict env only used for physics+obs; termination ignored
-    vec = DummyVecEnv([lambda: LimeStackStrictEnv(SCENE)])  # shell for HER replay-buffer setup
+    env = LimeStackStrictEnv(SCENE, spawn_mode='polar', random_yaw=False, diverse_init=True)  # expansion distribution
+    vec = DummyVecEnv([lambda: LimeStackStrictEnv(SCENE, spawn_mode='polar', random_yaw=False, diverse_init=True)])  # shell
     grasp = SAC.load(os.path.join(HERE, "artifacts_render", "ckpt_grasp.zip"), env=vec)
-    stack = SAC.load(os.path.join(HERE, "artifacts_render", "ckpt_strict.zip"), env=vec)
+    stack = SAC.load(os.path.join(HERE, "artifacts_render", "ckpt_strict_x.zip"), env=vec)
     obs, _ = env.reset(seed=seed)
     ca, cb = env.cube_a_qpos, env.cube_b_qpos
 
@@ -128,12 +128,22 @@ def run_chain(seed, max_steps=600):
 
 
 out = {}
-for ep, seed in enumerate([4, 13, 12]):
+results = []
+for seed in range(16):
     frames, modes, events, succ = run_chain(seed)
+    results.append((seed, frames, modes, events, succ))
+    nretry = sum(1 for _, e in events if "FUMBLE" in e)
+    print("scan seed=%d success@%s retries=%d" % (seed, succ, nretry), flush=True)
+nw = sum(1 for r in results if r[4] is not None)
+print("CHAIN-SCORE: %d/16 eventual success" % nw, flush=True)
+wins = [r for r in results if r[4] is not None]
+retrywins = [r for r in wins if any("FUMBLE" in e for _, e in r[3])]
+pool = (retrywins[:1] + wins[:2]) if retrywins else wins[:3]
+pool = pool if pool else sorted(results, key=lambda r: -len(r[3]))[:3]
+for ep, (seed, frames, modes, events, succ) in enumerate(pool[:3]):
     out[f"ep{ep}"] = frames
     out[f"ep{ep}_modes"] = modes
     out[f"ep{ep}_success"] = np.array([1 if succ is not None else 0])
-    print("showcase ep%d seed=%d success@%s frames=%d events=%s" % (
-        ep, seed, succ, len(frames), events), flush=True)
+    print("picked ep%d seed=%d success@%s" % (ep, seed, succ), flush=True)
 np.savez(os.path.join(WORK, "traj_chain.npz"), **out)
 print("CHAIN-ROLLOUT-DONE", flush=True)
