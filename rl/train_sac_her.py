@@ -66,6 +66,8 @@ TASKS = {
     "grasp_x": partial(LimeGraspEnv, spawn_mode="polar", random_yaw=True),
     # wide-angle focus: 70% outer +-30..60 deg + 30% center, both cubes random yaw 0-360
     "grasp_x_wide": partial(LimeGraspEnv, spawn_mode="polar_wide", random_yaw=True),
+    # real TurtleBot3 Lime: floor -12cm below arm base + chassis/lidar/realsense collision penalty + both-cube random yaw
+    "grasp_real": partial(LimeGraspEnv, spawn_mode="real_lime", random_yaw=True, table_z=-0.12, collision_penalty=1.0),
     "stack": LimeStackEnv,       # task 2: stack starting from grasped state (horizon 100)
     "stack_strict": LimeStackStrictEnv,  # task 2 strict: verified stable release+placement
     # expansion round: strict + polar 120deg sector + random yaw + diverse init
@@ -244,13 +246,17 @@ def prefill_demos(model, demos_path):
 
 
 def main():
+    global SCENE
     p = argparse.ArgumentParser()
     p.add_argument("--steps", type=int, default=300_000)
     p.add_argument('--out', type=str, default='/content/work/artifacts')
-    p.add_argument('--task', type=str, default='grasp', choices=['full', 'grasp', 'grasp_x', 'grasp_x_wide', 'stack', 'stack_strict', 'stack_strict_x'])
+    p.add_argument('--scene', type=str, default='', help='override scene xml path')
+    p.add_argument('--task', type=str, default='grasp', choices=['full', 'grasp', 'grasp_x', 'grasp_x_wide', 'grasp_real', 'stack', 'stack_strict', 'stack_strict_x'])
     p.add_argument('--demos', type=str, default='', help='npz of demo transitions to prefill')
     p.add_argument('--resume', action='store_true', help='warm-start from artifact gist checkpoint')
     args = p.parse_args()
+    if args.scene:
+        SCENE = args.scene
 
     env = DummyVecEnv([lambda: make_env(args.task)])
 

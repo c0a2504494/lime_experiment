@@ -45,9 +45,11 @@ class LimeCubeStackEnv(gym.Env):
         success_xy_tol=0.025,
         success_z_tol=0.015,
         randomize=True,
-        spawn_mode="rect",   # "rect" legacy x[0.13,0.22] y±0.12 | "polar" r[0.13,0.26] theta±60deg
+        spawn_mode="rect",   # "rect" | "polar" | "polar_wide" | "real_lime"
         random_yaw=False,    # cube yaw fully random 0-360 (real-table realism; required for wide-angle grasping)
         diverse_init=False,  # stack: widen carry-pose init noise x3 (chain handoff distribution coverage)
+        table_z=0.0,         # surface z in link1 frame (0.0 legacy table | -0.12 real TurtleBot3 Lime floor)
+        collision_penalty=0.0,  # per-step reward penalty on contact with chassis/lidar/realsense/wheels
         cube_size=CUBE_SIZE,
         obs_noise_pos=0.004,  # std of gaussian noise on observed cube positions (m).
                               # 4mm ~ realistic color-segmentation perception error.
@@ -69,6 +71,8 @@ class LimeCubeStackEnv(gym.Env):
         self.spawn_mode = spawn_mode
         self.random_yaw = random_yaw
         self.diverse_init = diverse_init
+        self.table_z = table_z
+        self.collision_penalty = collision_penalty
         self.obs_noise_pos = obs_noise_pos
         self.cube_size = cube_size
         self.camera = camera
@@ -110,6 +114,13 @@ class LimeCubeStackEnv(gym.Env):
         # joint limits for clamping IK targets
         self.arm_qmin = self.model.jnt_range[self.arm_qpos_idx, 0]
         self.arm_qmax = self.model.jnt_range[self.arm_qpos_idx, 1]
+
+        # Robot body obstacle geoms (present in real_lime scene) for collision monitoring/penalty
+        obs_names = ("chassis_col", "lidar_col", "realsense_col", "wheel_l_col", "wheel_r_col")
+        self._robot_body_geoms = frozenset(
+            gid for n in obs_names
+            if (gid := mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM, n)) >= 0
+        )
 
         # fixed downward gripper orientation target: gripper z axis -> world -z.
         # Determined at reset from the home pose (see _set_home).
@@ -265,12 +276,28 @@ class LimeCubeStackEnv(gym.Env):
                     r_b = rng.uniform(0.13, 0.26)
                     th_b = rng.uniform(-np.pi / 3.0, np.pi / 3.0)
                     bx, by = r_b * np.cos(th_b), r_b * np.sin(th_b)
+                elif self.spawn_mode == "real_lime":
+                    # Real TurtleBot3 Lime safe reachable envelope at z=-12cm:
+                    # r in [16.5, 24.0]cm, theta in [-45, +45]deg, clear of chassis box corners
+                    def sample_real():
+                        for _ in range(50):
+                            r = rng.uniform(0.165, 0.240)
+                            th = rng.uniform(-np.pi / 4.0, np.pi / 4.0)
+                            px, py = r * np.cos(th), r * np.sin(th)
+                            # distance to chassis box x in [-0.162, 0.104], y in [-0.133, 0.133]
+                            dx = max(0.0, px - 0.104, -0.162 - px)
+                            dy = max(0.0, abs(py) - 0.133)
+                            if np.hypot(dx, dy) > 0.048:
+                                return px, py
+                        return 0.20, 0.0
+                    ax, ay = sample_real()
+                    bx, by = sample_real()
                 else:
                     ax = rng.uniform(0.13, 0.22)
                     ay = rng.uniform(-0.12, 0.12)
                     bx = rng.uniform(0.13, 0.22)
                     by = rng.uniform(-0.12, 0.12)
-                max_sep = 0.14 if self.spawn_mode == "polar_wide" else 0.12
+                max_sep = 0.14 if self.spawn_mode in ("polar_wide", "real_lime") else 0.12
                 if 0.075 < np.hypot(ax - bx, ay - by) < max_sep:
                     break
             jitter = lambda: rng.uniform(-0.005, 0.005, size=2)
@@ -287,7 +314,7 @@ class LimeCubeStackEnv(gym.Env):
                 quat = [np.cos(yaw / 2.0), 0.0, 0.0, np.sin(yaw / 2.0)]
             else:
                 quat = [1.0, 0.0, 0.0, 0.0]
-            self.data.qpos[qadr:qadr + 7] = [x + jx, y + jy, half + 0.001] + quat
+            self.data.qpos[qadr:qadr + 7] = [x + jx, y + jy, self.table_z + half + 0.001] + quat
 
         # friction / mass domain randomization (in-place model edit)
         if self.randomize:
@@ -308,12 +335,21 @@ class LimeCubeStackEnv(gym.Env):
         self._desired_goal = cb_pos + np.array([0, 0, self.cube_size])
         return self.make_obs(), {}
 
+    def _has_body_collision(self):
+        if not self._robot_body_geoms:
+            return False
+        for i in range(self.data.ncon):
+            c = self.data.contact[i]
+            if c.geom1 in self._robot_body_geoms or c.geom2 in self._robot_body_geoms:
+                return True
+        return False
+
     def step(self, action):
         action = np.clip(action, -1.0, 1.0)
         ee_pos, _ = self._ee_pos_quat()
         target_pos = ee_pos + action[:3] * self.pos_action_scale
         # table safety clamp
-        target_pos[2] = max(target_pos[2], 0.01)
+        target_pos[2] = max(target_pos[2], self.table_z + 0.01)
 
         grip_cmd = action[3]  # -1 close .. +1 open
         grip_target = 0.019 if grip_cmd > 0 else -0.010
@@ -321,17 +357,22 @@ class LimeCubeStackEnv(gym.Env):
 
         # several IK iterations + physics steps within one policy step
         n_sub = 5
+        body_col = False
         for _ in range(n_sub):
             self._ik_step(target_pos, self.ee_target_quat)
             for _ in range(self.frame_skip // n_sub):
                 mujoco.mj_step(self.model, self.data)
+            if self._has_body_collision():
+                body_col = True
 
         self._step_count += 1
-        success = self._is_success()
+        success = self._is_success() and not body_col
         terminated = success
         truncated = self._step_count >= self.max_steps
         reward = 0.0 if success else -1.0
-        info = {"is_success": success}
+        if body_col and self.collision_penalty > 0.0:
+            reward -= self.collision_penalty
+        info = {"is_success": success, "body_collision": body_col}
         return self.make_obs(), reward, terminated, truncated, info
 
     def render(self):

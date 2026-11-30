@@ -37,8 +37,10 @@ MAX_Z_SPEED = 0.5
 class ScriptedGrasper:
     """Phase-machine expert policy acting through env actions using padmid servo."""
 
-    def __init__(self, env):
+    def __init__(self, env, above_z=None, grasp_z=None):
         self.env = env
+        self.above_z = ABOVE_Z if above_z is None else above_z
+        self.grasp_z = GRASP_Z if grasp_z is None else grasp_z
         m = env.model
         self.b_gl = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, "gripper_left_link")
         self.b_gr = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, "gripper_right_link")
@@ -70,24 +72,24 @@ class ScriptedGrasper:
         self.phase_t += 1
 
         if self.phase == 0:  # MOVE-ABOVE: xy center over cube at safe height
-            tgt = np.array([cube[0], cube[1], ABOVE_Z])
+            tgt = np.array([cube[0], cube[1], self.above_z])
             a = self._servo_action(tgt)
             pm = self._padmid()
             xy_err = np.hypot(pm[0] - cube[0], pm[1] - cube[1])
-            if xy_err < 0.004 and abs(pm[2] - ABOVE_Z) < 0.02:
+            if xy_err < 0.004 and abs(pm[2] - self.above_z) < 0.02:
                 self.phase = 1
                 self.phase_t = 0
             grip = 1.0  # open wide
         elif self.phase == 1:  # DESCEND to grasp height
-            tgt = np.array([cube[0], cube[1], GRASP_Z])
+            tgt = np.array([cube[0], cube[1], self.grasp_z])
             a = self._servo_action(tgt)
             pm = self._padmid()
-            if abs(pm[2] - GRASP_Z) < 0.008:
+            if abs(pm[2] - self.grasp_z) < 0.008:
                 self.phase = 2
                 self.phase_t = 0
             grip = 1.0
         elif self.phase == 2:  # CLOSE gripper in place
-            tgt = np.array([cube[0], cube[1], GRASP_Z])
+            tgt = np.array([cube[0], cube[1], self.grasp_z])
             a = self._servo_action(tgt)
             a[:] = 0.0  # hold position while closing
             if self.phase_t >= CLOSE_STEPS:
@@ -101,25 +103,31 @@ class ScriptedGrasper:
         return np.array([a[0], a[1], a[2], grip], dtype=np.float32)
 
 
-def generate(env, episodes, out_path, seed0=0, verbose=True):
+def generate(env, episodes, out_path, seed0=0, verbose=True, above_z=None, grasp_z=None):
     successes = []
+    collisions = 0
     rec = {k: [] for k in ['obs_observation', 'obs_achieved_goal', 'obs_desired_goal',
                             'nobs_observation', 'nobs_achieved_goal', 'nobs_desired_goal',
                             'actions', 'rewards', 'dones']}
     total_steps = 0
     for ep in range(episodes):
         obs, _ = env.reset(seed=seed0 + ep)
-        pol = ScriptedGrasper(env)
+        pol = ScriptedGrasper(env, above_z=above_z, grasp_z=grasp_z)
         pol.reset()
         ep_transitions = []
+        ep_col = False
         done = False
         while not done:
             act = pol.act()
             nobs, rew, term, trunc, info = env.step(act)
+            if info.get('body_collision', False):
+                ep_col = True
             ep_transitions.append((obs, nobs, act, rew, term))
             obs = nobs
             done = term or trunc
-        succ = bool(info.get('is_success', False))
+        if ep_col:
+            collisions += 1
+        succ = bool(info.get('is_success', False)) and not ep_col
         successes.append(succ)
         if succ:
             for (o, no, a, r, t) in ep_transitions:
@@ -134,12 +142,12 @@ def generate(env, episodes, out_path, seed0=0, verbose=True):
                 rec['dones'].append(t)
             total_steps += len(ep_transitions)
         if verbose and (ep + 1) % 10 == 0:
-            print('[demo] ep %d/%d success %d/%d (len %d)' % (
-                ep + 1, episodes, sum(successes), ep + 1, len(ep_transitions)))
+            print('[demo] ep %d/%d clean_success %d/%d collisions %d (len %d)' % (
+                ep + 1, episodes, sum(successes), ep + 1, collisions, len(ep_transitions)))
 
     rate = np.mean(successes) if successes else 0.0
-    print('[demo] scripted success rate: %.2f (%d/%d), recorded transitions: %d' % (
-        rate, sum(successes), len(successes), total_steps))
+    print('[demo] scripted clean success rate: %.2f (%d/%d), collisions: %d, recorded transitions: %d' % (
+        rate, sum(successes), len(successes), collisions, total_steps))
 
     if total_steps > 0:
         out = {
@@ -164,9 +172,16 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--episodes', type=int, default=100)
     p.add_argument('--out', type=str, default='demos_grasp_x.npz')
+    p.add_argument('--real-lime', action='store_true')
     args = p.parse_args()
-    env = LimeGraspEnv(SCENE, spawn_mode="polar", random_yaw=True)
-    generate(env, args.episodes, args.out)
+    if args.real_lime:
+        sc = _o2.path.join(_o2.path.dirname(_o2.path.abspath(__file__)), "render_local", "scene_lime_real.xml") if _o2.name == "nt" else "/content/work/scene_lime_real.xml"
+        env = LimeGraspEnv(sc, spawn_mode="real_lime", random_yaw=True, table_z=-0.12, collision_penalty=1.0)
+        # Travel at z=+0.05m (clears LiDAR top at +0.038m), grasp at table_z+0.062 = -0.058m
+        generate(env, args.episodes, args.out, above_z=0.05, grasp_z=-0.12 + 0.062)
+    else:
+        env = LimeGraspEnv(SCENE, spawn_mode="polar", random_yaw=True)
+        generate(env, args.episodes, args.out)
     env.close()
     print('DEMOGEN-DONE')
 
