@@ -253,12 +253,25 @@ class LimeCubeStackEnv(gym.Env):
                         return r * np.cos(th), r * np.sin(th)
                     ax, ay = sample_polar()
                     bx, by = sample_polar()
+                elif self.spawn_mode == "polar_wide":
+                    # wide-angle curriculum: 70% outer edges (+-30..60 deg), 30% center (+-0..30 deg)
+                    r_a = rng.uniform(0.13, 0.26)
+                    if rng.random() < 0.70:
+                        sign = -1.0 if rng.random() < 0.5 else 1.0
+                        th_a = sign * rng.uniform(np.pi / 6.0, np.pi / 3.0)
+                    else:
+                        th_a = rng.uniform(-np.pi / 6.0, np.pi / 6.0)
+                    ax, ay = r_a * np.cos(th_a), r_a * np.sin(th_a)
+                    r_b = rng.uniform(0.13, 0.26)
+                    th_b = rng.uniform(-np.pi / 3.0, np.pi / 3.0)
+                    bx, by = r_b * np.cos(th_b), r_b * np.sin(th_b)
                 else:
                     ax = rng.uniform(0.13, 0.22)
                     ay = rng.uniform(-0.12, 0.12)
                     bx = rng.uniform(0.13, 0.22)
                     by = rng.uniform(-0.12, 0.12)
-                if 0.075 < np.hypot(ax - bx, ay - by) < 0.12:
+                max_sep = 0.14 if self.spawn_mode == "polar_wide" else 0.12
+                if 0.075 < np.hypot(ax - bx, ay - by) < max_sep:
                     break
             jitter = lambda: rng.uniform(-0.005, 0.005, size=2)
         else:
