@@ -534,3 +534,9 @@ Runtime expiry ~10:05 UTC 11-29. Training ETAs: grasp ~3h (300k), stack ~4h (400
 - Launched `grasp_x_wide` (polar_wide: outer +-30..60 deg weighted + center retained, both cubes random yaw 0-360):
   - Runtime: `runtimes/r-3d2ac3b3-5e8f-46cb-b00e-401f6f3d75e5`, session `s-9eab9acb-4ddd-4aff-a15e-d027dc281e1c` (in `_cursess.txt`), log `/content/work/train_gxw.log`.
   - Gist: `6c56c2188fc525eb989374d1887d2960`, 200k steps, warm-start from `ckpt_grasp_x.zip` + 3488 demos. Running at ~65 fps.
+
+## GRASP_X_WIDE COMPLETE + PERCEPTION AUDIT (2026-11-30)
+- `grasp_x_wide` completed 200k steps. Eval history: 25k:0.4, 50k:0.8, 75k:0.8, 100k:0.4, 125k:0.6, 150k:0.8, 175k:0.8, 200k:0.8 (rew -58.8 -> -37.0). Saved locally at `rl/artifacts_render/ckpt_grasp_x_wide.zip`.
+- Single-task `polar_wide` + both-cube random yaw (10 eps): **9/10 total, 5/5 (100%) on wide angles |theta|>=30 deg** (+39.8, -41.2, -32.6, +44.5, -49.6 deg; 24-40 steps). Video: `eval_gxw_200k_single.mp4`.
+- Full-chain strict both-cube random yaw (16 seeds): **5/16** (first-try 2/16, retry wins 3/16). Key shift: grasp policy now reliably regrasps 4-8 times in a row even at wide edges, so the remaining bottleneck is cleanly isolated to `stack_strict_x` placement accuracy. Videos: `eval_chain_gxw200k.mp4`, `eval_latest_overview.mp4`.
+- Perception audit (read-only): existing `dojo/lime2/practice_ws/images/my_dtcs.py:d_cube` merges all colors into a single 2D centroid. Real-robot RL needs: (1) separate 2-cube tracking (A vs B), (2) depth+TF 3D center (+28.5mm offset), (3) table-plane segmentation + color/YOLO, (4) occlusion FK fallback while grasping/holding, and (5) **BUG FOUND (unfixed per user request)**: `rl/deploy/obs_builder.py` defaults cube quats to xyzw `[0,0,0,1]` while `env_lime_cube.py` trains on MuJoCo wxyz `[1,0,0,0]`.
