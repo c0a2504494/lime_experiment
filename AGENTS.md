@@ -540,3 +540,13 @@ Runtime expiry ~10:05 UTC 11-29. Training ETAs: grasp ~3h (300k), stack ~4h (400
 - Single-task `polar_wide` + both-cube random yaw (10 eps): **9/10 total, 5/5 (100%) on wide angles |theta|>=30 deg** (+39.8, -41.2, -32.6, +44.5, -49.6 deg; 24-40 steps). Video: `eval_gxw_200k_single.mp4`.
 - Full-chain strict both-cube random yaw (16 seeds): **5/16** (first-try 2/16, retry wins 3/16). Key shift: grasp policy now reliably regrasps 4-8 times in a row even at wide edges, so the remaining bottleneck is cleanly isolated to `stack_strict_x` placement accuracy. Videos: `eval_chain_gxw200k.mp4`, `eval_latest_overview.mp4`.
 - Perception audit (read-only): existing `dojo/lime2/practice_ws/images/my_dtcs.py:d_cube` merges all colors into a single 2D centroid. Real-robot RL needs: (1) separate 2-cube tracking (A vs B), (2) depth+TF 3D center (+28.5mm offset), (3) table-plane segmentation + color/YOLO, (4) occlusion FK fallback while grasping/holding, and (5) **BUG FOUND (unfixed per user request)**: `rl/deploy/obs_builder.py` defaults cube quats to xyzw `[0,0,0,1]` while `env_lime_cube.py` trains on MuJoCo wxyz `[1,0,0,0]`.
+
+## REAL-LIME SCENE (-12cm + CHASSIS/LIDAR/REALSENSE) & GRASP_REAL LAUNCHED (2026-11-30)
+- User pointed out real TurtleBot3 Lime cubes sit **12cm below arm base** (URDF `base_footprint` -> `link1` is +13.0cm) and chassis/LiDAR collision risk. Legacy scene had table at z=0 with no chassis.
+- Implemented `real_lime=True` in `rl/build_scene.py` (`table_z=-0.12`, URDF collision geoms `chassis_col`, `lidar_col`, `realsense_col`, `wheel_l_col`, `wheel_r_col`, plus onboard `realsense` camera). Preview verified in `rl/render_local/preview_lime_real.png` (IK err 0.0mm, zero robot collision at r=20cm).
+- Implemented `table_z`, `collision_penalty=1.0`, and `spawn_mode="real_lime"` (r 16.5-24cm, theta +-45deg, >4.8cm chassis-box clearance, both cubes random yaw 0-360) in `rl/env_lime_cube.py`.
+- Generated 48/160 clean collision-free scripted demos (`demos_grasp_real.npz`, 2760 transitions; 18 collisions cleanly caught & excluded).
+- Launched `grasp_real` fresh training (250k steps) on Colab:
+  - Runtime: `runtimes/r-36175ce8-3205-41f7-90c0-17dde6da9828`, session `s-f8a91fc8-57f9-4cf5-8c98-024d235b31d1` (in `_cursess.txt`), log `/content/work/train_greal.log`, PID 1885.
+  - Gist: `68402ee7f6cd3f596b208aca06f97e49` (auto-sync every 25k).
+  - Next after `grasp_real`: real-lime `stack_strict_real` (-12cm + chassis/lidar collision penalty + CARRY_POSE verified collision-free).
