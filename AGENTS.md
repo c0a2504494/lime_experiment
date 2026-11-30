@@ -522,3 +522,15 @@ Runtime expiry ~10:05 UTC 11-29. Training ETAs: grasp ~3h (300k), stack ~4h (400
 - Remaining chain failures: 4 fumble-after-release (wide/far placement), 1 grasp-entry, retry machinery all functional.
 - grasp_x task launched: polar+yaw expansion of grasp skill. Runtime r-b37edef4 session s-5fb1e0ce (in _cursess.txt), gist 0e8315dde9ff918273aa820fe27f67f2, 200k steps, warm lenient-grasp + 3488 polar/yaw demos (scripted success only 40% in expansion distribution — physics allows it, script doesn't).
 - GOTCHA: gist API truncates files >1MB — must fetch raw_url with auth header (see patched _launchgx_remote.py). .ghtok written by boot was bad (401) — rewritten via _fixtok pattern fixed it; verify token on runtime before use.
+
+## CARRY HANDOFF + GRASP_X_WIDE LAUNCHED (2026-11-30)
+- Root cause of grasp_x chain drop (10/16 -> 6/16) diagnosed visually & numerically:
+  1. Direct handoff at z=6cm left stack policy starting far outside its trained CARRY_POSE (z~14cm).
+  2. Wide-angle edges (|theta|>35 deg) caused grasp_x to stretch/freeze or sweep cubes off table during retry.
+  3. Test bug: rollout_fullchain.py hardcoded cube A quat=[1,0,0,0] even when random_yaw=True.
+- Fix in rl/rollout_fullchain_x.py: synchronized CARRY handoff (0.2s grip seating at -0.010 + 0.8s joint-space linear interp to CARRY_POSE).
+  - Same benchmark jumped **6/16 -> 11/16** (new best; carry_drops dropped 52 -> 1; failed seeds 0, 3, 4 all converted to wins). Video: eval_chain_carry.mp4.
+  - Strict true both-cube random yaw (A+B 0-360): **6/16** (grasp1 15/16, first-try 2/16 + retry 4/16).
+- Launched `grasp_x_wide` (polar_wide: outer +-30..60 deg weighted + center retained, both cubes random yaw 0-360):
+  - Runtime: `runtimes/r-3d2ac3b3-5e8f-46cb-b00e-401f6f3d75e5`, session `s-9eab9acb-4ddd-4aff-a15e-d027dc281e1c` (in `_cursess.txt`), log `/content/work/train_gxw.log`.
+  - Gist: `6c56c2188fc525eb989374d1887d2960`, 200k steps, warm-start from `ckpt_grasp_x.zip` + 3488 demos. Running at ~65 fps.
