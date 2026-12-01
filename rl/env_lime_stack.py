@@ -27,10 +27,12 @@ from math import radians
 # canonical carry pose (validated cradle carry: cube held at z~0.14)
 CARRY_POSE = np.array([0.0, radians(23), radians(80), 0.0, -radians(14), 0.0])
 
-# canonical vertical pinch grasp pose over cube at (0.17, 0), extracted by running
-# the validate_pinch IK sequence on the integrated scene.xml (2026-11-25):
-# cube held after close, carry transition lifts to z 0.140.
+# canonical vertical pinch grasp pose over cube at (0.17, 0) on legacy z=0 table
 GRASP_POSE = np.array([0.0, 0.4569, 1.2681, 0.0001, 1.4166, 0.0])
+
+# real TurtleBot3 Lime vertical pinch grasp pose over cube at (0.20, 0) on z=-0.12 floor
+# (verified 0.0mm IK err, 5/5 held after cradle transition, 0/5 chassis/lidar collision)
+GRASP_POSE_REAL = np.array([0.0, 1.1652, 1.1887, 0.0, 0.7877, 0.0])
 
 # measured padmid-to-cube-center offset at the moment of the closed grasp
 GRASP_OFFSET_Z = 0.0217
@@ -52,14 +54,25 @@ class LimeStackEnv(LimeCubeStackEnv):
         rng = self.np_random
 
         # measured 2026-11-25: the parent's random cube B can land on/near the canonical
-        # grasp point (0.17, 0) — seeds with dist < 45mm ALL failed init (B collides with
-        # A during the close). Resample B until clear of the grasp region.
+        # grasp point — seeds with dist < 45mm ALL failed init (B collides with A during close).
+        # Resample B until clear of the grasp region (and chassis corners for real_lime).
         half = self.cube_size / 2.0
+        is_real = (self.spawn_mode == "real_lime" or self.table_z < -0.05)
+        gx, gy = (0.20, 0.0) if is_real else (0.17, 0.0)
         while True:
             b = self.data.qpos[self.cube_b_qpos:self.cube_b_qpos + 2]
-            if np.hypot(b[0] - 0.17, b[1] - 0.0) > 0.07:
+            if np.hypot(b[0] - gx, b[1] - gy) > 0.075:
                 break
-            if self.spawn_mode == "polar":
+            if self.spawn_mode == "real_lime":
+                for _ in range(50):
+                    r = rng.uniform(0.165, 0.240)
+                    th = rng.uniform(-np.pi / 4.0, np.pi / 4.0)
+                    bx, by = r * np.cos(th), r * np.sin(th)
+                    dx = max(0.0, bx - 0.104, -0.162 - bx)
+                    dy = max(0.0, abs(by) - 0.133)
+                    if np.hypot(dx, dy) > 0.048:
+                        break
+            elif self.spawn_mode == "polar":
                 r = rng.uniform(0.13, 0.26)
                 th = rng.uniform(-np.pi / 3.0, np.pi / 3.0)
                 bx, by = r * np.cos(th), r * np.sin(th)
@@ -71,7 +84,7 @@ class LimeStackEnv(LimeCubeStackEnv):
                 bq = [np.cos(yb / 2.0), 0.0, 0.0, np.sin(yb / 2.0)]
             else:
                 bq = [1, 0, 0, 0]
-            self.data.qpos[self.cube_b_qpos:self.cube_b_qpos + 7] = [bx, by, half + 0.001] + bq
+            self.data.qpos[self.cube_b_qpos:self.cube_b_qpos + 7] = [bx, by, self.table_z + half + 0.001] + bq
             self.data.qvel[self.cube_b_dof:self.cube_b_dof + 6] = 0
         mujoco.mj_forward(self.model, self.data)
 
@@ -79,19 +92,16 @@ class LimeStackEnv(LimeCubeStackEnv):
         # measured 2026-11-25: even +-0.02 rad joint noise tilts the fingers off
         # vertical and breaks the face-contact grasp (init hold rate drops to 3/5).
         # Distribution spread comes from the carry-pose noise + xy jitter instead.
-        q_grasp = np.clip(GRASP_POSE, self.arm_qmin, self.arm_qmax)
+        q_grasp = np.clip(GRASP_POSE_REAL if is_real else GRASP_POSE, self.arm_qmin, self.arm_qmax)
         self.data.qpos[self.arm_qpos_adr] = q_grasp
         self.data.ctrl[self.arm_act_idx] = q_grasp
         self.data.qvel[self.arm_dof_adr] = 0
         self.data.ctrl[self.grip_act_idx] = 0.019
-        # let the arm settle under gravity: kinematic padmid z (0.0535) sags to the
-        # validated dynamic position (0.0483). Without this the teleport height is wrong.
+        # let the arm settle under gravity
         for _ in range(100):
             mujoco.mj_step(self.model, self.data)
 
-        # 2. teleport cube A RESTING ON THE TABLE inside the straddle (xy padmid-relative,
-        # z absolute at table rest). Measured 2026-11-25: teleporting at padmid-relative z
-        # leaves the cube floating 4mm — it falls onto the pad edges and the close ejects it.
+        # 2. teleport cube A RESTING ON THE SURFACE inside the straddle
         pm = self._padmid()
         jitter = rng.uniform(-0.0015, 0.0015, size=2)
         if self.random_yaw:
@@ -100,7 +110,7 @@ class LimeStackEnv(LimeCubeStackEnv):
         else:
             aq = [1, 0, 0, 0]
         self.data.qpos[self.cube_a_qpos:self.cube_a_qpos + 7] = [
-            pm[0] + jitter[0], pm[1] + jitter[1], self.cube_size / 2 + 0.0002,
+            pm[0] + jitter[0], pm[1] + jitter[1], self.table_z + self.cube_size / 2 + 0.0002,
         ] + aq
         self.data.qvel[self.cube_a_dof:self.cube_a_dof + 6] = 0
         mujoco.mj_forward(self.model, self.data)
@@ -133,4 +143,4 @@ class LimeStackEnv(LimeCubeStackEnv):
 
     def held(self):
         """debug helper: is cube A plausibly held (well above table)?"""
-        return bool(self.data.qpos[self.cube_a_qpos + 2] > 0.05)
+        return bool(self.data.qpos[self.cube_a_qpos + 2] > self.table_z + 0.05)

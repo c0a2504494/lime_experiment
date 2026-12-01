@@ -549,4 +549,10 @@ Runtime expiry ~10:05 UTC 11-29. Training ETAs: grasp ~3h (300k), stack ~4h (400
 - Launched `grasp_real` fresh training (250k steps) on Colab:
   - Runtime: `runtimes/r-36175ce8-3205-41f7-90c0-17dde6da9828`, session `s-f8a91fc8-57f9-4cf5-8c98-024d235b31d1` (in `_cursess.txt`), log `/content/work/train_greal.log`, PID 1885.
   - Gist: `68402ee7f6cd3f596b208aca06f97e49` (auto-sync every 25k).
-  - Next after `grasp_real`: real-lime `stack_strict_real` (-12cm + chassis/lidar collision penalty + CARRY_POSE verified collision-free).
+  - Completed 250k: eval 150k:0% -> 175k:20% -> 200k:40% -> 225k:40% -> 250k:60% (rew -80 -> -57.4). 12-ep eval: **0/12 robot collisions**, 2/12 succ (still climbing fast). Saved at `rl/artifacts_render/ckpt_grasp_real.zip`. Video: `eval_grasp_real_250k.mp4`.
+
+## STAGED REAL-LIME PIPELINE READY (2026-12-01)
+- Implemented `stack_strict_real` in `rl/env_lime_stack.py` (`GRASP_POSE_REAL=[0, 1.1652, 1.1887, 0, 0.7877, 0]`, 5/5 held, 0/5 chassis/lidar collision) & `rl/train_sac_her.py`.
+- Implemented pure scripted oracle `ScriptedPlacerReal` in `rl/make_stack_demos.py --real-lime` -> generated **93/180 (52%) clean collision-free strict stacking demos** (`demos_stack_real.npz`, 3993 transitions; 36 collisions caught & excluded).
+- Uploaded `demos_stack_real.npz` to stack gist `3fefaa796a3fb7ff013970ccddfbf0ed`.
+- Implemented unattended 3-stage pipeline `rl/run_staged_real.py` (Stage 1: `grasp_real` +250k resume on gist `68402ee7f6cd3f596b208aca06f97e49` -> Stage 2: `stack_strict_real` 250k on gist `3fefaa796a3fb7ff013970ccddfbf0ed` -> Stage 3: `stack_strict_real` +250k resume -> `pipeline_status.json` synced to stack gist). Ready to launch on Colab once OAuth refreshed.

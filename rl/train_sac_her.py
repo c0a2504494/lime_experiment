@@ -73,6 +73,8 @@ TASKS = {
     # expansion round: strict + polar 120deg sector + random yaw + diverse init
     # (chain-handoff distribution coverage — postmortem: fixed-init stack fails in chain)
     "stack_strict_x": partial(LimeStackStrictEnv, spawn_mode="polar", random_yaw=True, diverse_init=True),
+    # real TurtleBot3 Lime strict stack: floor -12cm + chassis/lidar/realsense collision penalty + both-cube random yaw
+    "stack_strict_real": partial(LimeStackStrictEnv, spawn_mode="real_lime", random_yaw=True, diverse_init=True, table_z=-0.12, collision_penalty=1.0),
 }
 
 CKPT_EVERY = 25_000
@@ -251,7 +253,7 @@ def main():
     p.add_argument("--steps", type=int, default=300_000)
     p.add_argument('--out', type=str, default='/content/work/artifacts')
     p.add_argument('--scene', type=str, default='', help='override scene xml path')
-    p.add_argument('--task', type=str, default='grasp', choices=['full', 'grasp', 'grasp_x', 'grasp_x_wide', 'grasp_real', 'stack', 'stack_strict', 'stack_strict_x'])
+    p.add_argument('--task', type=str, default='grasp', choices=['full', 'grasp', 'grasp_x', 'grasp_x_wide', 'grasp_real', 'stack', 'stack_strict', 'stack_strict_x', 'stack_strict_real'])
     p.add_argument('--demos', type=str, default='', help='npz of demo transitions to prefill')
     p.add_argument('--resume', action='store_true', help='warm-start from artifact gist checkpoint')
     args = p.parse_args()
