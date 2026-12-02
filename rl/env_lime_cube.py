@@ -439,7 +439,9 @@ class LimeCubeStackEnv(gym.Env):
         reward = 0.0 if success else -1.0
         if body_col and self.collision_penalty > 0.0:
             reward -= self.collision_penalty
-        if grip_toggled and self.grip_toggle_penalty > 0.0:
+        # First open/close transition is necessary (close to grasp or open to release);
+        # only penalize 2nd+ transitions (wasted chatter/re-opening).
+        if grip_toggled and self._grip_toggles >= 2 and self.grip_toggle_penalty > 0.0:
             reward -= self.grip_toggle_penalty
         if self.action_penalty > 0.0:
             a3 = action[:3]
