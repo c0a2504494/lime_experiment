@@ -556,3 +556,10 @@ Runtime expiry ~10:05 UTC 11-29. Training ETAs: grasp ~3h (300k), stack ~4h (400
 - Implemented pure scripted oracle `ScriptedPlacerReal` in `rl/make_stack_demos.py --real-lime` -> generated **93/180 (52%) clean collision-free strict stacking demos** (`demos_stack_real.npz`, 3993 transitions; 36 collisions caught & excluded).
 - Uploaded `demos_stack_real.npz` to stack gist `3fefaa796a3fb7ff013970ccddfbf0ed`.
 - Implemented unattended 3-stage pipeline `rl/run_staged_real.py` (Stage 1: `grasp_real` +250k resume on gist `68402ee7f6cd3f596b208aca06f97e49` -> Stage 2: `stack_strict_real` 250k on gist `3fefaa796a3fb7ff013970ccddfbf0ed` -> Stage 3: `stack_strict_real` +250k resume -> `pipeline_status.json` synced to stack gist). Ready to launch on Colab once OAuth refreshed.
+
+## REAL-LIME STAGE 1+2 COMPLETE & FLOOR-PENETRATION GUARD (2026-12-01..02)
+- Staged pipeline ran ~3.6h on Colab: Stage 1 (`grasp_real` 500k total) completed with **eval 225k:100%, 250k:100%** (single eval 9/12, **0/12 robot collisions**). Stage 2 (`stack_strict_real` 250k) completed with **eval 60%** (single eval 8/12, **0/12 robot collisions**). Stage 3 reached 75k before runtime timeout (Stage 2 250k adopted as best).
+- Real-lime full chain (`rl/rollout_fullchain_real.py`, z=-12cm + chassis/lidar/realsense + both-cube random yaw + synchronized CARRY handoff): **9/16** all first-try (videos: `eval_real_lime_fullchain.mp4`, `eval_real_lime_mix.mp4`).
+- User caught floor penetration from side-view video: gripper palm tips extend 11.1mm below `ee_site` (pad bottom 8.7mm below), so old `+10mm` clamp + soft table caused -11..-14mm penetration on successes and -55.2mm on failure.
+- Fixed in `rl/make_pad_scene.py` (contact stiffening on `table` geom) & `rl/env_lime_cube.py` (`floor_clearance=0.022`, per-substep `_pad_min_z()` lookahead guard at +8mm, and arm-vs-table contact added to `_has_body_collision()`).
+- Re-measured 16 seeds (zero retraining): worst penetration reduced **-55.2mm -> -3.6..-4.2mm** (seed 0 +7.7mm clear), full-chain score improved **9/16 -> 10/16** all first-try. Video: `eval_real_floorguard.mp4`.

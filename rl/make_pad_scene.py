@@ -45,9 +45,14 @@ def make_pad_scene(src_path: str, dst_path: str) -> None:
     m = re.search(r'(<body name="gripper_right_link"[^>]*>)', xml)
     xml = xml[: m.end()] + pad_r + xml[m.end() :]
 
-    # キューブにも接触剛性を追加 (両方必要 — 柔らかい方に引っ張られる)
+    # キューブと床(table)にも接触剛性を追加 (両方必要 — 柔らかい方に引っ張られ床貫通の原因になる)
     xml = re.sub(
         r'(<geom name="cube_[ab]_geom")',
+        rf"\1 {stiff}",
+        xml,
+    )
+    xml = re.sub(
+        r'(<geom name="table")',
         rf"\1 {stiff}",
         xml,
     )

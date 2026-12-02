@@ -49,7 +49,8 @@ class LimeCubeStackEnv(gym.Env):
         random_yaw=False,    # cube yaw fully random 0-360 (real-table realism; required for wide-angle grasping)
         diverse_init=False,  # stack: widen carry-pose init noise x3 (chain handoff distribution coverage)
         table_z=0.0,         # surface z in link1 frame (0.0 legacy table | -0.12 real TurtleBot3 Lime floor)
-        collision_penalty=0.0,  # per-step reward penalty on contact with chassis/lidar/realsense/wheels
+        collision_penalty=0.0,  # per-step reward penalty on contact with chassis/lidar/realsense/wheels/table
+        floor_clearance=0.022,  # min ee_site height above table_z (pad/palm extend ~11mm below ee_site + gravity sag)
         cube_size=CUBE_SIZE,
         obs_noise_pos=0.004,  # std of gaussian noise on observed cube positions (m).
                               # 4mm ~ realistic color-segmentation perception error.
@@ -73,6 +74,7 @@ class LimeCubeStackEnv(gym.Env):
         self.diverse_init = diverse_init
         self.table_z = table_z
         self.collision_penalty = collision_penalty
+        self.floor_clearance = floor_clearance
         self.obs_noise_pos = obs_noise_pos
         self.cube_size = cube_size
         self.camera = camera
@@ -121,6 +123,15 @@ class LimeCubeStackEnv(gym.Env):
             gid for n in obs_names
             if (gid := mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM, n)) >= 0
         )
+        self._table_geom = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM, "table")
+        self._cube_geoms = frozenset(
+            gid for n in ("cube_a_geom", "cube_b_geom")
+            if (gid := mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM, n)) >= 0
+        )
+        self._pad_geoms = [
+            gid for n in ("pad_l", "pad_r")
+            if (gid := mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM, n)) >= 0
+        ]
 
         # fixed downward gripper orientation target: gripper z axis -> world -z.
         # Determined at reset from the home pose (see _set_home).
@@ -342,14 +353,33 @@ class LimeCubeStackEnv(gym.Env):
             c = self.data.contact[i]
             if c.geom1 in self._robot_body_geoms or c.geom2 in self._robot_body_geoms:
                 return True
+            if self._table_geom >= 0 and (c.geom1 == self._table_geom or c.geom2 == self._table_geom):
+                other = c.geom2 if c.geom1 == self._table_geom else c.geom1
+                if other not in self._cube_geoms:
+                    return True
         return False
+
+    def _pad_min_z(self):
+        """Lowest world-z across gripper pads (used for hard floor non-penetration guard)."""
+        if not self._pad_geoms:
+            return self._ee_pos_quat()[0][2] - 0.012
+        lo = 1e9
+        for gid in self._pad_geoms:
+            R = self.data.geom_xmat[gid].reshape(3, 3)
+            sz = self.model.geom_size[gid]
+            z_bot = self.data.geom_xpos[gid][2] - (abs(R[2, 0]) * sz[0] + abs(R[2, 1]) * sz[1] + abs(R[2, 2]) * sz[2])
+            if z_bot < lo:
+                lo = z_bot
+        return float(lo)
 
     def step(self, action):
         action = np.clip(action, -1.0, 1.0)
         ee_pos, _ = self._ee_pos_quat()
         target_pos = ee_pos + action[:3] * self.pos_action_scale
-        # table safety clamp
-        target_pos[2] = max(target_pos[2], self.table_z + 0.01)
+        # Floor safety clamp: keep ee_site above table_z + floor_clearance, AND if actual pad
+        # bottom dips within 5mm of floor (e.g. gravity sag / wrist tilt), lift target_pos[2].
+        min_ee_z = self.table_z + (self.floor_clearance if self._robot_body_geoms else 0.01)
+        target_pos[2] = max(target_pos[2], min_ee_z)
 
         grip_cmd = action[3]  # -1 close .. +1 open
         grip_target = 0.019 if grip_cmd > 0 else -0.010
@@ -359,6 +389,14 @@ class LimeCubeStackEnv(gym.Env):
         n_sub = 5
         body_col = False
         for _ in range(n_sub):
+            if self._robot_body_geoms:
+                pad_z = self._pad_min_z()
+                pad_margin = self.table_z + 0.008  # 8mm above floor (clears palm tip 2.4mm below pad)
+                cur_ee_z = self._ee_pos_quat()[0][2]
+                if pad_z < pad_margin:
+                    target_pos[2] = max(target_pos[2], cur_ee_z + (pad_margin - pad_z) + 0.006)
+                else:
+                    target_pos[2] = max(target_pos[2], cur_ee_z - (pad_z - pad_margin))
             self._ik_step(target_pos, self.ee_target_quat)
             for _ in range(self.frame_skip // n_sub):
                 mujoco.mj_step(self.model, self.data)
