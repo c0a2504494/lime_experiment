@@ -268,9 +268,11 @@ def main():
     ])
     p.add_argument('--demos', type=str, default='', help='npz of demo transitions to prefill')
     p.add_argument('--resume', action='store_true', help='warm-start from artifact gist checkpoint')
+    p.add_argument('--gamma', type=float, default=0.0, help='discount factor (0 = auto: 0.98 for *_fast, 0.95 otherwise)')
     args = p.parse_args()
     if args.scene:
         SCENE = args.scene
+    gamma = args.gamma if args.gamma > 0.0 else (0.98 if args.task.endswith('_fast') else 0.95)
 
     env = DummyVecEnv([lambda: make_env(args.task)])
 
@@ -294,12 +296,13 @@ def main():
             env,
             replay_buffer_class=HerReplayBuffer,
             replay_buffer_kwargs=dict(n_sampled_goal=4, goal_selection_strategy="future"),
-            gamma=0.95,
+            gamma=gamma,
             learning_rate=3e-4,
             batch_size=256,
             buffer_size=1_000_000,
             verbose=1,
         )
+        print(f'[init] fresh SAC+HER gamma={gamma}', flush=True)
 
     if args.demos and os.path.exists(args.demos):
         prefill_demos(model, args.demos)
