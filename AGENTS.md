@@ -563,3 +563,13 @@ Runtime expiry ~10:05 UTC 11-29. Training ETAs: grasp ~3h (300k), stack ~4h (400
 - User caught floor penetration from side-view video: gripper palm tips extend 11.1mm below `ee_site` (pad bottom 8.7mm below), so old `+10mm` clamp + soft table caused -11..-14mm penetration on successes and -55.2mm on failure.
 - Fixed in `rl/make_pad_scene.py` (contact stiffening on `table` geom) & `rl/env_lime_cube.py` (`floor_clearance=0.022`, per-substep `_pad_min_z()` lookahead guard at +8mm, and arm-vs-table contact added to `_has_body_collision()`).
 - Re-measured 16 seeds (zero retraining): worst penetration reduced **-55.2mm -> -3.6..-4.2mm** (seed 0 +7.7mm clear), full-chain score improved **9/16 -> 10/16** all first-try. Video: `eval_real_floorguard.mp4`.
+
+## 2.0s GRIPPER + TOGGLE PENALTY + SHORTEST PATH LAUNCHED (2026-12-02)
+- Floor-guard polish Stage 1 (`grasp_real` +150k -> 650k) completed at eval 80% steady; single eval 9/12 with worst pad penetration cut to **-1.8mm** (over half +2.9..+7.5mm clear). Video: `eval_grasp_fg650k.mp4`.
+- User requested 3 realism/efficiency upgrades: (1) **2.0s** gripper open/close travel (`grip_open_sec=2.0`, `grip_close_sec=2.0`, 40 steps @ 20Hz), (2) wasted open/close chatter penalty (`grip_toggle_penalty=0.4`), (3) shortest smooth path penalty (`action_penalty=0.08` on `||a||^2 + 0.5||da||^2`). Horizons extended to 120 (grasp) / 140 (stack).
+- Baseline measurement on 0.6s gripper confirmed old 650k policy chattered 3-5 toggles/ep in 5/8 episodes.
+- Generated 2.0s clean demos: `demos_grasp_real_2s.npz` (21 eps / 1388 transitions distilled from fg650k) and `demos_stack_real_2s.npz` (49/140 eps / 3528 transitions via `ScriptedPlacerReal --grip-sec 2.0`).
+- Launched fresh 2-stage auto pipeline on Colab:
+  - Runtime: `runtimes/r-bb8a42d3-3e27-4474-b6a0-666b89024a52`, session `s-3c11e7ae-a9df-4f25-af90-67e0c41acd31` (in `_cursess_fast.txt`), log `/content/work/fast2s.log`.
+  - Stage 1 (`grasp_real_fast` 200k warm-start from fg650k): gist `fb812e0b9d9ddd135d40e010d1b45bfb`.
+  - Stage 2 (`stack_strict_real_fast` 250k warm-start from s2_250k): gist `dd312f073506f25517ef6fba704b6695` (also carries `pipeline_status.json`).
