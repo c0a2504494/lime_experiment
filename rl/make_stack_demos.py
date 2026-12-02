@@ -68,8 +68,9 @@ class ScriptedPlacerReal:
     """Pure scripted oracle for real_lime (-12cm floor + chassis/lidar avoidance):
     lift/travel above B -> align xy -> gentle descend -> open gripper -> retreat up."""
 
-    def __init__(self, env):
+    def __init__(self, env, release_ticks_max=8):
         self.env = env
+        self.release_ticks_max = release_ticks_max
 
     def reset(self):
         self.phase = "travel"
@@ -100,20 +101,20 @@ class ScriptedPlacerReal:
             return np.array([act_xy[0], act_xy[1], act_z, -1.0])
         if self.phase == "release":
             self.release_ticks += 1
-            if self.release_ticks > 8:
+            if self.release_ticks > self.release_ticks_max:
                 self.phase = "retreat"
             return np.array([0.0, 0.0, 0.0, 1.0])
         return np.array([0.0, 0.0, 0.35, 1.0])
 
 
-def generate(env, model, episodes, out_path, seed0=50000, verbose=True, scripted_real=False):
+def generate(env, model, episodes, out_path, seed0=50000, verbose=True, scripted_real=False, release_ticks_max=8):
     successes = []
     collisions = 0
     rec = {k: [] for k in ['obs_observation', 'obs_achieved_goal', 'obs_desired_goal',
                            'nobs_observation', 'nobs_achieved_goal', 'nobs_desired_goal',
                            'actions', 'rewards', 'dones']}
     total_steps = 0
-    pol = ScriptedPlacerReal(env) if scripted_real else HybridPlacer(env, model)
+    pol = ScriptedPlacerReal(env, release_ticks_max=release_ticks_max) if scripted_real else HybridPlacer(env, model)
     for ep in range(episodes):
         obs, _ = env.reset(seed=seed0 + ep)
         pol.reset()
@@ -176,6 +177,7 @@ def main():
     p.add_argument('--out', type=str, default=os.path.join(HERE, 'demos_stack_strict.npz'))
     p.add_argument('--scene', type=str, default=SCENE_DEFAULT)
     p.add_argument('--real-lime', action='store_true')
+    p.add_argument('--grip-sec', type=float, default=0.0)
     args = p.parse_args()
 
     from env_lime_stack_strict import LimeStackStrictEnv
@@ -183,9 +185,14 @@ def main():
         sc = os.path.join(HERE, "render_local", "scene_lime_real.xml") if os.name == "nt" else "/content/work/scene_lime_real.xml"
         if args.scene != SCENE_DEFAULT:
             sc = args.scene
-        env = LimeStackStrictEnv(sc, spawn_mode="real_lime", random_yaw=True, diverse_init=True,
-                                 table_z=-0.12, collision_penalty=1.0)
-        generate(env, None, args.episodes, args.out, scripted_real=True)
+        kw = dict(spawn_mode="real_lime", random_yaw=True, diverse_init=True, table_z=-0.12, collision_penalty=1.0)
+        rticks = 8
+        if args.grip_sec > 0.0:
+            kw.update(max_steps=140, grip_open_sec=args.grip_sec, grip_close_sec=args.grip_sec,
+                      grip_toggle_penalty=0.4, action_penalty=0.08)
+            rticks = max(8, int(round(args.grip_sec * 20)) + 2)
+        env = LimeStackStrictEnv(sc, **kw)
+        generate(env, None, args.episodes, args.out, scripted_real=True, release_ticks_max=rticks)
         print('DEMOGEN-DONE', flush=True)
         return
 

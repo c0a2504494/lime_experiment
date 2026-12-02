@@ -68,10 +68,10 @@ TASKS = {
     "grasp_x_wide": partial(LimeGraspEnv, spawn_mode="polar_wide", random_yaw=True),
     # real TurtleBot3 Lime: floor -12cm below arm base + chassis/lidar/realsense collision penalty + both-cube random yaw
     "grasp_real": partial(LimeGraspEnv, spawn_mode="real_lime", random_yaw=True, table_z=-0.12, collision_penalty=1.0),
-    # real_lime + realistic gripper open/close seconds (0.6s) + wasted open/close penalty + shortest-path effort penalty
+    # real_lime + realistic gripper open/close seconds (2.0s) + wasted open/close penalty + shortest-path effort penalty
     "grasp_real_fast": partial(
         LimeGraspEnv, spawn_mode="real_lime", random_yaw=True, table_z=-0.12, collision_penalty=1.0,
-        grip_open_sec=0.6, grip_close_sec=0.6, grip_toggle_penalty=0.4, action_penalty=0.08,
+        max_steps=120, grip_open_sec=2.0, grip_close_sec=2.0, grip_toggle_penalty=0.4, action_penalty=0.08,
     ),
     "stack": LimeStackEnv,       # task 2: stack starting from grasped state (horizon 100)
     "stack_strict": LimeStackStrictEnv,  # task 2 strict: verified stable release+placement
@@ -82,7 +82,7 @@ TASKS = {
     "stack_strict_real": partial(LimeStackStrictEnv, spawn_mode="real_lime", random_yaw=True, diverse_init=True, table_z=-0.12, collision_penalty=1.0),
     "stack_strict_real_fast": partial(
         LimeStackStrictEnv, spawn_mode="real_lime", random_yaw=True, diverse_init=True, table_z=-0.12, collision_penalty=1.0,
-        grip_open_sec=0.6, grip_close_sec=0.6, grip_toggle_penalty=0.4, action_penalty=0.08,
+        max_steps=140, grip_open_sec=2.0, grip_close_sec=2.0, grip_toggle_penalty=0.4, action_penalty=0.08,
     ),
 }
 

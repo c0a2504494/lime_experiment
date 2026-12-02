@@ -37,10 +37,11 @@ MAX_Z_SPEED = 0.5
 class ScriptedGrasper:
     """Phase-machine expert policy acting through env actions using padmid servo."""
 
-    def __init__(self, env, above_z=None, grasp_z=None):
+    def __init__(self, env, above_z=None, grasp_z=None, close_steps=None):
         self.env = env
         self.above_z = ABOVE_Z if above_z is None else above_z
         self.grasp_z = GRASP_Z if grasp_z is None else grasp_z
+        self.close_steps = CLOSE_STEPS if close_steps is None else close_steps
         m = env.model
         self.b_gl = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, "gripper_left_link")
         self.b_gr = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, "gripper_right_link")
@@ -92,7 +93,7 @@ class ScriptedGrasper:
             tgt = np.array([cube[0], cube[1], self.grasp_z])
             a = self._servo_action(tgt)
             a[:] = 0.0  # hold position while closing
-            if self.phase_t >= CLOSE_STEPS:
+            if self.phase_t >= self.close_steps:
                 self.phase = 3
                 self.phase_t = 0
             grip = -1.0  # close
@@ -103,7 +104,7 @@ class ScriptedGrasper:
         return np.array([a[0], a[1], a[2], grip], dtype=np.float32)
 
 
-def generate(env, episodes, out_path, seed0=0, verbose=True, above_z=None, grasp_z=None):
+def generate(env, episodes, out_path, seed0=0, verbose=True, above_z=None, grasp_z=None, close_steps=None):
     successes = []
     collisions = 0
     rec = {k: [] for k in ['obs_observation', 'obs_achieved_goal', 'obs_desired_goal',
@@ -112,7 +113,7 @@ def generate(env, episodes, out_path, seed0=0, verbose=True, above_z=None, grasp
     total_steps = 0
     for ep in range(episodes):
         obs, _ = env.reset(seed=seed0 + ep)
-        pol = ScriptedGrasper(env, above_z=above_z, grasp_z=grasp_z)
+        pol = ScriptedGrasper(env, above_z=above_z, grasp_z=grasp_z, close_steps=close_steps)
         pol.reset()
         ep_transitions = []
         ep_col = False
@@ -173,12 +174,19 @@ def main():
     p.add_argument('--episodes', type=int, default=100)
     p.add_argument('--out', type=str, default='demos_grasp_x.npz')
     p.add_argument('--real-lime', action='store_true')
+    p.add_argument('--grip-sec', type=float, default=0.0)
     args = p.parse_args()
     if args.real_lime:
         sc = _o2.path.join(_o2.path.dirname(_o2.path.abspath(__file__)), "render_local", "scene_lime_real.xml") if _o2.name == "nt" else "/content/work/scene_lime_real.xml"
-        env = LimeGraspEnv(sc, spawn_mode="real_lime", random_yaw=True, table_z=-0.12, collision_penalty=1.0)
+        kw = dict(spawn_mode="real_lime", random_yaw=True, table_z=-0.12, collision_penalty=1.0)
+        csteps = CLOSE_STEPS
+        if args.grip_sec > 0.0:
+            kw.update(max_steps=120, grip_open_sec=args.grip_sec, grip_close_sec=args.grip_sec,
+                      grip_toggle_penalty=0.4, action_penalty=0.08)
+            csteps = max(CLOSE_STEPS, int(round(args.grip_sec * 20)) + 2)
+        env = LimeGraspEnv(sc, **kw)
         # Travel at z=+0.05m (clears LiDAR top at +0.038m), grasp at table_z+0.062 = -0.058m
-        generate(env, args.episodes, args.out, above_z=0.05, grasp_z=-0.12 + 0.062)
+        generate(env, args.episodes, args.out, above_z=0.05, grasp_z=-0.12 + 0.062, close_steps=csteps)
     else:
         env = LimeGraspEnv(SCENE, spawn_mode="polar", random_yaw=True)
         generate(env, args.episodes, args.out)
