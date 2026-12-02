@@ -51,6 +51,10 @@ class LimeCubeStackEnv(gym.Env):
         table_z=0.0,         # surface z in link1 frame (0.0 legacy table | -0.12 real TurtleBot3 Lime floor)
         collision_penalty=0.0,  # per-step reward penalty on contact with chassis/lidar/realsense/wheels/table
         floor_clearance=0.022,  # min ee_site height above table_z (pad/palm extend ~11mm below ee_site + gravity sag)
+        grip_open_sec=0.0,      # seconds for full gripper stroke (-0.010 -> +0.019); 0.0 = instant legacy
+        grip_close_sec=None,    # seconds for full close (+0.019 -> -0.010); None = same as grip_open_sec
+        grip_toggle_penalty=0.0,  # reward penalty per gripper open/close switch (suppresses chatter/wasted opens)
+        action_penalty=0.0,     # reward penalty on EE action norm^2 + jerk^2 (encourages shortest smooth path)
         cube_size=CUBE_SIZE,
         obs_noise_pos=0.004,  # std of gaussian noise on observed cube positions (m).
                               # 4mm ~ realistic color-segmentation perception error.
@@ -75,6 +79,10 @@ class LimeCubeStackEnv(gym.Env):
         self.table_z = table_z
         self.collision_penalty = collision_penalty
         self.floor_clearance = floor_clearance
+        self.grip_open_sec = float(grip_open_sec)
+        self.grip_close_sec = float(grip_open_sec if grip_close_sec is None else grip_close_sec)
+        self.grip_toggle_penalty = float(grip_toggle_penalty)
+        self.action_penalty = float(action_penalty)
         self.obs_noise_pos = obs_noise_pos
         self.cube_size = cube_size
         self.camera = camera
@@ -148,6 +156,9 @@ class LimeCubeStackEnv(gym.Env):
         })
 
         self._step_count = 0
+        self._prev_grip_open = None
+        self._prev_action = None
+        self._grip_toggles = 0
         self._renderer = None
         self._home_key_qpos = np.array([0.0, 0.1396, 0.903, 0.0, 1.7813, -0.0])  # fwd-tilt grasp-ready pose
 
@@ -344,6 +355,9 @@ class LimeCubeStackEnv(gym.Env):
         # desired goal: cube_a stacked on cube_b
         cb_pos = self.data.qpos[self.cube_b_qpos:self.cube_b_qpos + 3].copy()
         self._desired_goal = cb_pos + np.array([0, 0, self.cube_size])
+        self._prev_grip_open = bool(float(self.data.ctrl[self.grip_act_idx]) > 0.0)
+        self._prev_action = None
+        self._grip_toggles = 0
         return self.make_obs(), {}
 
     def _has_body_collision(self):
@@ -382,13 +396,28 @@ class LimeCubeStackEnv(gym.Env):
         target_pos[2] = max(target_pos[2], min_ee_z)
 
         grip_cmd = action[3]  # -1 close .. +1 open
-        grip_target = 0.019 if grip_cmd > 0 else -0.010
-        self.data.ctrl[self.grip_act_idx] = grip_target
+        cur_grip_open = bool(grip_cmd > 0.0)
+        grip_toggled = (self._prev_grip_open is not None and cur_grip_open != self._prev_grip_open)
+        if grip_toggled:
+            self._grip_toggles += 1
+        self._prev_grip_open = cur_grip_open
+        grip_target = 0.019 if cur_grip_open else -0.010
 
         # several IK iterations + physics steps within one policy step
         n_sub = 5
+        sub_phys = self.frame_skip // n_sub
+        dt_sub = self.model.opt.timestep * sub_phys
         body_col = False
         for _ in range(n_sub):
+            # Rate-limit gripper travel to realistic open/close seconds (full stroke = 0.029m)
+            cur_g = float(self.data.ctrl[self.grip_act_idx])
+            sec = self.grip_open_sec if grip_target > cur_g else self.grip_close_sec
+            if sec > 0.0:
+                max_dg = 0.029 * (dt_sub / sec)
+                self.data.ctrl[self.grip_act_idx] = cur_g + float(np.clip(grip_target - cur_g, -max_dg, max_dg))
+            else:
+                self.data.ctrl[self.grip_act_idx] = grip_target
+
             if self._robot_body_geoms:
                 pad_z = self._pad_min_z()
                 pad_margin = self.table_z + 0.008  # 8mm above floor (clears palm tip 2.4mm below pad)
@@ -398,7 +427,7 @@ class LimeCubeStackEnv(gym.Env):
                 else:
                     target_pos[2] = max(target_pos[2], cur_ee_z - (pad_z - pad_margin))
             self._ik_step(target_pos, self.ee_target_quat)
-            for _ in range(self.frame_skip // n_sub):
+            for _ in range(sub_phys):
                 mujoco.mj_step(self.model, self.data)
             if self._has_body_collision():
                 body_col = True
@@ -410,7 +439,22 @@ class LimeCubeStackEnv(gym.Env):
         reward = 0.0 if success else -1.0
         if body_col and self.collision_penalty > 0.0:
             reward -= self.collision_penalty
-        info = {"is_success": success, "body_collision": body_col}
+        if grip_toggled and self.grip_toggle_penalty > 0.0:
+            reward -= self.grip_toggle_penalty
+        if self.action_penalty > 0.0:
+            a3 = action[:3]
+            effort = float(np.dot(a3, a3))
+            if self._prev_action is not None:
+                da3 = a3 - self._prev_action[:3]
+                effort += 0.5 * float(np.dot(da3, da3))
+            reward -= self.action_penalty * effort
+        self._prev_action = action.copy()
+        info = {
+            "is_success": success,
+            "body_collision": body_col,
+            "grip_toggled": grip_toggled,
+            "grip_toggles": self._grip_toggles,
+        }
         return self.make_obs(), reward, terminated, truncated, info
 
     def render(self):

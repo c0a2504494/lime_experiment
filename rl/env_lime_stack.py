@@ -139,6 +139,9 @@ class LimeStackEnv(LimeCubeStackEnv):
         cb_pos = self.data.qpos[self.cube_b_qpos:self.cube_b_qpos + 3].copy()
         self._desired_goal = cb_pos + np.array([0, 0, self.cube_size])
         self._step_count = 0
+        self._prev_grip_open = False  # starts holding cube A with closed gripper (-0.010)
+        self._prev_action = None
+        self._grip_toggles = 0
         return self.make_obs(), info
 
     def held(self):

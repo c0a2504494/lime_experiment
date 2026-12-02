@@ -68,6 +68,11 @@ TASKS = {
     "grasp_x_wide": partial(LimeGraspEnv, spawn_mode="polar_wide", random_yaw=True),
     # real TurtleBot3 Lime: floor -12cm below arm base + chassis/lidar/realsense collision penalty + both-cube random yaw
     "grasp_real": partial(LimeGraspEnv, spawn_mode="real_lime", random_yaw=True, table_z=-0.12, collision_penalty=1.0),
+    # real_lime + realistic gripper open/close seconds (0.6s) + wasted open/close penalty + shortest-path effort penalty
+    "grasp_real_fast": partial(
+        LimeGraspEnv, spawn_mode="real_lime", random_yaw=True, table_z=-0.12, collision_penalty=1.0,
+        grip_open_sec=0.6, grip_close_sec=0.6, grip_toggle_penalty=0.4, action_penalty=0.08,
+    ),
     "stack": LimeStackEnv,       # task 2: stack starting from grasped state (horizon 100)
     "stack_strict": LimeStackStrictEnv,  # task 2 strict: verified stable release+placement
     # expansion round: strict + polar 120deg sector + random yaw + diverse init
@@ -75,6 +80,10 @@ TASKS = {
     "stack_strict_x": partial(LimeStackStrictEnv, spawn_mode="polar", random_yaw=True, diverse_init=True),
     # real TurtleBot3 Lime strict stack: floor -12cm + chassis/lidar/realsense collision penalty + both-cube random yaw
     "stack_strict_real": partial(LimeStackStrictEnv, spawn_mode="real_lime", random_yaw=True, diverse_init=True, table_z=-0.12, collision_penalty=1.0),
+    "stack_strict_real_fast": partial(
+        LimeStackStrictEnv, spawn_mode="real_lime", random_yaw=True, diverse_init=True, table_z=-0.12, collision_penalty=1.0,
+        grip_open_sec=0.6, grip_close_sec=0.6, grip_toggle_penalty=0.4, action_penalty=0.08,
+    ),
 }
 
 CKPT_EVERY = 25_000
@@ -253,7 +262,10 @@ def main():
     p.add_argument("--steps", type=int, default=300_000)
     p.add_argument('--out', type=str, default='/content/work/artifacts')
     p.add_argument('--scene', type=str, default='', help='override scene xml path')
-    p.add_argument('--task', type=str, default='grasp', choices=['full', 'grasp', 'grasp_x', 'grasp_x_wide', 'grasp_real', 'stack', 'stack_strict', 'stack_strict_x', 'stack_strict_real'])
+    p.add_argument('--task', type=str, default='grasp', choices=[
+        'full', 'grasp', 'grasp_x', 'grasp_x_wide', 'grasp_real', 'grasp_real_fast',
+        'stack', 'stack_strict', 'stack_strict_x', 'stack_strict_real', 'stack_strict_real_fast',
+    ])
     p.add_argument('--demos', type=str, default='', help='npz of demo transitions to prefill')
     p.add_argument('--resume', action='store_true', help='warm-start from artifact gist checkpoint')
     args = p.parse_args()
