@@ -85,7 +85,7 @@ class ScriptedGrasper:
             tgt = np.array([cube[0], cube[1], self.grasp_z])
             a = self._servo_action(tgt)
             pm = self._padmid()
-            if abs(pm[2] - self.grasp_z) < 0.008:
+            if abs(pm[2] - self.grasp_z) < 0.012 or self.phase_t >= 18:
                 self.phase = 2
                 self.phase_t = 0
             grip = 1.0
@@ -185,8 +185,8 @@ def main():
                       grip_toggle_penalty=0.4, action_penalty=0.08)
             csteps = max(CLOSE_STEPS, int(round(args.grip_sec * 20)) + 2)
         env = LimeGraspEnv(sc, **kw)
-        # Travel at z=+0.05m (clears LiDAR top at +0.038m), grasp at table_z+0.062 = -0.058m
-        generate(env, args.episodes, args.out, above_z=0.05, grasp_z=-0.12 + 0.062, close_steps=csteps)
+        # Travel at z=+0.05m (clears LiDAR top at +0.038m), grasp at table_z+0.078 (clears floor guard)
+        generate(env, args.episodes, args.out, above_z=0.05, grasp_z=-0.12 + 0.078, close_steps=csteps)
     else:
         env = LimeGraspEnv(SCENE, spawn_mode="polar", random_yaw=True)
         generate(env, args.episodes, args.out)
