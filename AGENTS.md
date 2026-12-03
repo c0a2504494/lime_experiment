@@ -573,3 +573,18 @@ Runtime expiry ~10:05 UTC 11-29. Training ETAs: grasp ~3h (300k), stack ~4h (400
   - Runtime: `runtimes/r-bb8a42d3-3e27-4474-b6a0-666b89024a52`, session `s-3c11e7ae-a9df-4f25-af90-67e0c41acd31` (in `_cursess_fast.txt`), log `/content/work/fast2s.log`.
   - Stage 1 (`grasp_real_fast` 200k warm-start from fg650k): gist `fb812e0b9d9ddd135d40e010d1b45bfb`.
   - Stage 2 (`stack_strict_real_fast` 250k warm-start from s2_250k): gist `dd312f073506f25517ef6fba704b6695` (also carries `pipeline_status.json`).
+
+## 1.0s PROGRESSIVE CURRICULUM COMPLETE (2026-12-02..03)
+- Direct jump to 2.0s gripper stalled at 0% (freeze trap from penalties + 40-step sparse exploration bottleneck). Fixed by: (1) penalizing only 2nd+ grip toggles (`self._grip_toggles >= 2`, `0.15`), light `action_penalty=0.01`, `gamma=0.98`, (2) progressive curriculum `rl/train_curriculum_grip.py` (`0.3s -> 0.6s -> 1.0s` per user target 1.0s) with entropy refresh (`min_ent=0.03`) and Auto-DAgger 1-toggle clean demo injection at each stage.
+- **ALL 6 STAGES COMPLETED (`ALL_DONE`)** on Colab:
+  - Grasp (`0.3s -> 0.6s early-grad -> 1.0s 150k`, gist `fb812e0b9d9ddd135d40e010d1b45bfb`): best checkpoint `curr_grasp_10ds_120000.zip` (`ckpt_curr1s_grasp_120k.zip`) hit **eval 100% (1.9s, 1.4 toggles)** and **10/12 (83.3%) single eval** (avg 2.09s, 2.2 toggles, half at exactly 1 toggle). Video: `eval_curr1s_grasp_best.mp4`.
+  - Stack (`0.3s -> 0.6s early-grad 80%x2 -> 1.0s 150k`, gist `dd312f073506f25517ef6fba704b6695`): `ckpt_curr1s_stack_latest.zip` hit **eval 60%** steady and **6/12 single eval** (avg 1.95s, 2 eps at exactly 1 toggle).
+  - Real-lime 1.0s full chain (`rl/eval_real_1s_chain.py`): **4/16** all first-try (3.7-3.9s for clean wins; video: `eval_real_1s_fullchain.mp4`). Main gap in 1.0s chain is `CARRYDROP` (6/16) during `GRASP->CARRY` transition because `CARRY` lifts before 1.0s gripper finishes firm seating.
+
+## STACK 1.0s FINISH & TRUE TERMINAL-BANK MATCHING LAUNCHED (2026-12-03)
+- `stack` 1.0s +250k finish (`ckpt_stack1s_fin250k.zip`) completed with **eval 100% x2** at 250k; single eval jumped **6/12 (50%) -> 9/12 (75%, avg 1.64s, 3 eps at 1 toggle)**. Video: `eval_stack1s_fin250k.mp4`.
+- 55-dim obs diff diagnosed the chain gap: canonical stack `reset()` grips deep (`ca - ee = -1.7cm`), while real 1.0s grasp policy with floor guard grips near top edge (`ca - ee = +3.2cm`, 5cm shift) -> drops on `CARRY` flip or stack launch.
+- Implemented true terminal-distribution matching (`rl/record_grasp_terminals.py`, `terminal_bank` in `rl/env_lime_stack.py`, `--terminal-bank` in `rl/train_curriculum_grip.py`):
+  - Recorded **182/260 true 1.0s grasp terminal states** (`grasp_terminals_real1s.npz`) with NO `CARRY` flip needed.
+  - Smoke test with `ScriptedPlacerReal`: **16/30 (53%) clean collision-free stacking** directly from true grasp terminals!
+  - Launched 250k matched stack training on live Colab runtime `r-6c848f41` (session in `_cursess_s1s.txt`, log `/content/work/stack_matched_1s.log`), gist `3532e6f00c378724de6d0630e1c7c6ef`, warm-start from `fin250k` (`n_updates=760k`), `gamma=0.98`, Auto-DAgger from true terminal bank, ~48 fps.
