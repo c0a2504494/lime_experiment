@@ -588,3 +588,4 @@ Runtime expiry ~10:05 UTC 11-29. Training ETAs: grasp ~3h (300k), stack ~4h (400
   - Recorded **182/260 true 1.0s grasp terminal states** (`grasp_terminals_real1s.npz`) with NO `CARRY` flip needed.
   - Smoke test with `ScriptedPlacerReal`: **16/30 (53%) clean collision-free stacking** directly from true grasp terminals!
   - Launched 250k matched stack training on live Colab runtime `r-6c848f41` (session in `_cursess_s1s.txt`, log `/content/work/stack_matched_1s.log`), gist `3532e6f00c378724de6d0630e1c7c6ef`, warm-start from `fin250k` (`n_updates=760k`), `gamma=0.98`, Auto-DAgger from true terminal bank, ~48 fps.
+  - **COMPLETED 250k (`ALL_DONE`)**: bank single eval **8/12 (66.7%)**; direct NO-CARRY 1.0s full chain jumped **1/16 -> 6/16 (all first-try, 0 CARRYDROP)** with fast 2.4-3.8s clean completions (seed 8: 2.4s, seed 9: 3.0s, seed 15: 3.1s, seed 2: 3.8s). Saved at `rl/artifacts_render/ckpt_stack_matched1s_250k.zip`. Video: `eval_matched1s_250k.mp4`.

@@ -59,7 +59,9 @@ class LimeStackEnv(LimeCubeStackEnv):
         rng = self.np_random
 
         # True terminal-distribution matching: start directly from a recorded grasp-policy
-        # terminal state (zero handoff gap, no CARRY flip needed).
+        # terminal state (zero handoff gap, no CARRY flip needed), AND randomize cube B
+        # every reset so the policy generalizes to infinite unseen (A, B) pairs instead of
+        # memorizing the 182 bank pairs.
         if self._term_bank is not None and len(self._term_bank[0]) > 0:
             qpos_b, qvel_b, ctrl_b = self._term_bank
             idx = int(rng.integers(0, len(qpos_b)))
@@ -67,6 +69,23 @@ class LimeStackEnv(LimeCubeStackEnv):
             self.data.qvel[:] = qvel_b[idx]
             self.data.ctrl[:] = ctrl_b[idx]
             self.data.ctrl[self.grip_act_idx] = -0.010
+
+            # Resample cube B across the full real_lime envelope (clear of chassis & held cube A)
+            ax, ay = float(self.data.qpos[self.cube_a_qpos]), float(self.data.qpos[self.cube_a_qpos + 1])
+            half = self.cube_size / 2.0
+            for _ in range(100):
+                r = rng.uniform(0.165, 0.240)
+                th = rng.uniform(-np.pi / 4.0, np.pi / 4.0)
+                bx, by = r * np.cos(th), r * np.sin(th)
+                dx = max(0.0, bx - 0.104, -0.162 - bx)
+                dy = max(0.0, abs(by) - 0.133)
+                if np.hypot(dx, dy) > 0.048 and np.hypot(bx - ax, by - ay) > 0.065:
+                    yb = rng.uniform(0.0, 2.0 * np.pi) if self.random_yaw else 0.0
+                    bq = [np.cos(yb / 2.0), 0.0, 0.0, np.sin(yb / 2.0)]
+                    self.data.qpos[self.cube_b_qpos:self.cube_b_qpos + 7] = [bx, by, self.table_z + half + 0.001] + bq
+                    self.data.qvel[self.cube_b_dof:self.cube_b_dof + 6] = 0
+                    break
+
             mujoco.mj_forward(self.model, self.data)
             for _ in range(5):
                 mujoco.mj_step(self.model, self.data)
