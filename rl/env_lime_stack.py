@@ -18,6 +18,7 @@ Known simplification (documented in AGENTS.md): the initial pose distribution is
 canonical+noise, NOT the true terminal distribution of the grasp policy. Once task 1
 is trained, record its terminal states and use them here for distribution matching.
 """
+import os
 import numpy as np
 import mujoco
 
@@ -39,11 +40,15 @@ GRASP_OFFSET_Z = 0.0217
 
 
 class LimeStackEnv(LimeCubeStackEnv):
-    def __init__(self, scene_xml_path, max_steps=100, pose_noise=0.05, **kw):
+    def __init__(self, scene_xml_path, max_steps=100, pose_noise=0.05, terminal_bank="", **kw):
         super().__init__(scene_xml_path, max_steps=max_steps, **kw)
         self.pose_noise = pose_noise
         self._gl = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, "gripper_left_link")
         self._gr = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, "gripper_right_link")
+        self._term_bank = None
+        if terminal_bank and os.path.exists(terminal_bank):
+            tb = np.load(terminal_bank)
+            self._term_bank = (tb["qpos"].copy(), tb["qvel"].copy(), tb["ctrl"].copy())
 
     def _padmid(self):
         return (self.data.xpos[self._gl] + self.data.xpos[self._gr]) / 2
@@ -52,6 +57,26 @@ class LimeStackEnv(LimeCubeStackEnv):
         # randomize cube B the same way as parent; cube A gets overridden below
         gym_obs, info = super().reset(seed=seed, options=options)
         rng = self.np_random
+
+        # True terminal-distribution matching: start directly from a recorded grasp-policy
+        # terminal state (zero handoff gap, no CARRY flip needed).
+        if self._term_bank is not None and len(self._term_bank[0]) > 0:
+            qpos_b, qvel_b, ctrl_b = self._term_bank
+            idx = int(rng.integers(0, len(qpos_b)))
+            self.data.qpos[:] = qpos_b[idx]
+            self.data.qvel[:] = qvel_b[idx]
+            self.data.ctrl[:] = ctrl_b[idx]
+            self.data.ctrl[self.grip_act_idx] = -0.010
+            mujoco.mj_forward(self.model, self.data)
+            for _ in range(5):
+                mujoco.mj_step(self.model, self.data)
+            cb_pos = self.data.qpos[self.cube_b_qpos:self.cube_b_qpos + 3].copy()
+            self._desired_goal = cb_pos + np.array([0, 0, self.cube_size])
+            self._step_count = 0
+            self._prev_grip_open = False
+            self._prev_action = None
+            self._grip_toggles = 0
+            return self.make_obs(), info
 
         # measured 2026-11-25: the parent's random cube B can land on/near the canonical
         # grasp point — seeds with dist < 45mm ALL failed init (B collides with A during close).

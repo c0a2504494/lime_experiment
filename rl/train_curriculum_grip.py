@@ -43,7 +43,7 @@ from env_lime_stack_strict import LimeStackStrictEnv
 from make_stack_demos import ScriptedPlacerReal
 
 
-def _make_env(task, scene, grip_sec, is_final=False):
+def _make_env(task, scene, grip_sec, is_final=False, terminal_bank=""):
     tog_pen = 0.15 if is_final else 0.05
     act_pen = 0.01 if is_final else 0.003
     if task == "grasp":
@@ -58,7 +58,7 @@ def _make_env(task, scene, grip_sec, is_final=False):
         return LimeStackStrictEnv(
             scene, spawn_mode="real_lime", random_yaw=True, diverse_init=True, table_z=-0.12, collision_penalty=1.0,
             max_steps=msteps, grip_open_sec=grip_sec, grip_close_sec=grip_sec,
-            grip_toggle_penalty=tog_pen, action_penalty=act_pen,
+            grip_toggle_penalty=tog_pen, action_penalty=act_pen, terminal_bank=terminal_bank,
         )
     raise ValueError(f"unknown task: {task}")
 
@@ -111,10 +111,10 @@ def _fetch_seed_ckpt(gist_id, dest_path, tok_path="/content/work/.ghtok"):
         return None
 
 
-def _auto_dagger_prefill(model, task, scene, grip_sec, is_final, n_episodes=100, seed0=20000):
+def _auto_dagger_prefill(model, task, scene, grip_sec, is_final, n_episodes=100, seed0=20000, terminal_bank=""):
     """Generate clean 1-toggle demos for the NEW grip_sec using the current policy (grasp) or oracle (stack)
     and inject them directly into model.replay_buffer."""
-    env = _make_env(task, scene, grip_sec, is_final=is_final)
+    env = _make_env(task, scene, grip_sec, is_final=is_final, terminal_bank=terminal_bank)
     hold_steps = max(8, int(round(grip_sec * 20)) + 2)
     gl = mujoco.mj_name2id(env.model, mujoco.mjtObj.mjOBJ_BODY, "gripper_left_link")
     gr = mujoco.mj_name2id(env.model, mujoco.mjtObj.mjOBJ_BODY, "gripper_right_link")
@@ -183,7 +183,7 @@ def _auto_dagger_prefill(model, task, scene, grip_sec, is_final, n_episodes=100,
 
 class CurriculumCallback(BaseCallback):
     def __init__(self, task, scene, grip_sec, is_final, out_dir, gist_id, status_obj,
-                 eval_every=20_000, n_eval=5, graduate_rate=0.80, graduate_streak=2):
+                 eval_every=20_000, n_eval=5, graduate_rate=0.80, graduate_streak=2, terminal_bank=""):
         super().__init__()
         self.task = task
         self.scene = scene
@@ -196,6 +196,7 @@ class CurriculumCallback(BaseCallback):
         self.n_eval = n_eval
         self.graduate_rate = graduate_rate
         self.graduate_streak = graduate_streak
+        self.terminal_bank = terminal_bank
         self.streak = 0
         self.history = []
         os.makedirs(out_dir, exist_ok=True)
@@ -206,7 +207,7 @@ class CurriculumCallback(BaseCallback):
         return True
 
     def _do_eval(self) -> bool:
-        env = _make_env(self.task, self.scene, self.grip_sec, is_final=self.is_final)
+        env = _make_env(self.task, self.scene, self.grip_sec, is_final=self.is_final, terminal_bank=self.terminal_bank)
         succs, rews, togs, lens = [], [], [], []
         for ep in range(self.n_eval):
             obs, _ = env.reset(seed=30_000 + ep)
@@ -289,6 +290,7 @@ def main():
     ap.add_argument("--out", default="/content/work/artifacts_curr")
     ap.add_argument("--gamma", type=float, default=0.98)
     ap.add_argument("--dagger-eps", type=int, default=100)
+    ap.add_argument("--terminal-bank", default="")
     args = ap.parse_args()
 
     stage_secs = [float(x) for x in args.stages.split(",")]
@@ -322,7 +324,7 @@ def main():
         }
         _gist_patch(gist_id, {"curriculum_status.json": {"content": json.dumps(status_obj, indent=2)}})
 
-        venv = DummyVecEnv([lambda g=gsec, f=is_final: _make_env(args.task, args.scene, g, is_final=f)])
+        venv = DummyVecEnv([lambda g=gsec, f=is_final: _make_env(args.task, args.scene, g, is_final=f, terminal_bank=args.terminal_bank)])
         if cur_ckpt and os.path.exists(cur_ckpt):
             model = SAC.load(
                 cur_ckpt, env=venv,
@@ -346,13 +348,15 @@ def main():
         # Auto-DAgger: prefill clean 1-toggle demos for THIS stage's grip_sec
         if args.dagger_eps > 0:
             de, dt = _auto_dagger_prefill(model, args.task, args.scene, gsec, is_final,
-                                          n_episodes=args.dagger_eps, seed0=20_000 + idx * 1000)
+                                          n_episodes=args.dagger_eps, seed0=20_000 + idx * 1000,
+                                          terminal_bank=args.terminal_bank)
             status_obj["stages"][skey]["dagger_demos"] = [de, dt]
 
         stage_dir = os.path.join(args.out, f"s{idx+1}_{int(round(gsec*10))}ds")
         cb = CurriculumCallback(
             args.task, args.scene, gsec, is_final, stage_dir, gist_id, status_obj,
             eval_every=args.eval_every, n_eval=5, graduate_rate=0.80, graduate_streak=2,
+            terminal_bank=args.terminal_bank,
         )
         model.learn(total_timesteps=nsteps, callback=cb, reset_num_timesteps=True)
 
